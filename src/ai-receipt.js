@@ -27,13 +27,114 @@ export { getTransitionalCreditRate, isValidInvoiceNumber };
 
 const GEMINI_API_KEY = import.meta.env?.VITE_GEMINI_API_KEY;
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-const GEMINI_MODELS = [
-    'gemini-3.8-flash',
+const FALLBACK_GEMINI_MODELS = [
+    'gemini-flash-latest',
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
 ];
-const RETRYABLE_STATUS = new Set([429, 500, 503, 504]);
+const EXCLUDED_MODEL_TOKENS = ['tts', 'image', 'audio', 'live', 'embedding', 'robotics', 'computer-use', 'native-audio', 'veo', 'imagen'];
+const MODEL_CACHE_TTL_MS = 30 * 60 * 1000;
+const MODEL_DISCOVERY_TIMEOUT_MS = 4000;
+const REQUEST_TIMEOUT_MS = 18000;
 const FALLBACK_STATUS = new Set([404, 429, 500, 503, 504]);
+const MAX_CANDIDATE_MODELS = 4;
+
+let cachedModels = { keyHash: '', expiresAt: 0, models: null };
+
+function quickKeyTag(key) {
+    const s = String(key || '');
+    return `${s.length}:${s.slice(-6)}`;
+}
+
+function parseGeminiVersion(name) {
+    const m = name.match(/^gemini-(\d+)(?:\.(\d+))?-flash/);
+    if (!m) return 0;
+    return Number(m[1]) * 100 + Number(m[2] || 0);
+}
+
+function isEligibleFlashModel(name, methods) {
+    if (!Array.isArray(methods) || !methods.includes('generateContent')) return false;
+    if (!name.startsWith('gemini-') || !name.includes('flash')) return false;
+    if (EXCLUDED_MODEL_TOKENS.some(tok => name.includes(tok))) return false;
+    return true;
+}
+
+/**
+ * Descobre automaticamente os modelos Flash mais recentes disponíveis na chave do usuário.
+ * Usa cache de 30 minutos e fallback seguro se a descoberta falhar/exceder 4s.
+ */
+async function discoverLatestGeminiModels(apiKey) {
+    const tag = quickKeyTag(apiKey);
+    const now = Date.now();
+    if (cachedModels.models && cachedModels.keyHash === tag && now < cachedModels.expiresAt) {
+        return cachedModels.models;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), MODEL_DISCOVERY_TIMEOUT_MS);
+
+    try {
+        const res = await fetch(`${GEMINI_API_BASE}?pageSize=100`, {
+            method: 'GET',
+            headers: { 'x-goog-api-key': apiKey },
+            signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (!res.ok) {
+            console.warn(`[ai-receipt] Model discovery failed (${res.status}); using fallback list.`);
+            return FALLBACK_GEMINI_MODELS;
+        }
+
+        const data = await res.json();
+        const rawList = Array.isArray(data?.models) ? data.models : [];
+
+        const candidates = rawList
+            .map(item => ({
+                name: String(item?.name || '').replace(/^models\//, '').trim(),
+                methods: item?.supportedGenerationMethods || [],
+            }))
+            .filter(item => isEligibleFlashModel(item.name, item.methods))
+            .map(item => item.name);
+
+        if (candidates.length === 0) {
+            return FALLBACK_GEMINI_MODELS;
+        }
+
+        // Ordena: alias oficial `gemini-flash-latest` primeiro, depois estáveis por versão decrescente,
+        // depois flash-lite estáveis, e por último preview/exp.
+        const ranked = [...new Set(candidates)].sort((a, b) => {
+            const rank = (n) => {
+                if (n === 'gemini-flash-latest') return 0;
+                const isPreview = n.includes('preview') || n.includes('-exp');
+                const isLite = n.includes('flash-lite');
+                if (!isPreview && !isLite) return 1;
+                if (!isPreview && isLite) return 2;
+                if (n === 'gemini-flash-lite-latest') return 3;
+                return isLite ? 5 : 4;
+            };
+            const ra = rank(a);
+            const rb = rank(b);
+            if (ra !== rb) return ra - rb;
+            return parseGeminiVersion(b) - parseGeminiVersion(a);
+        });
+
+        const selected = ranked.slice(0, MAX_CANDIDATE_MODELS);
+        // Garante fallback conhecido se ainda houver espaço
+        for (const fb of FALLBACK_GEMINI_MODELS) {
+            if (selected.length >= MAX_CANDIDATE_MODELS) break;
+            if (!selected.includes(fb)) selected.push(fb);
+        }
+
+        console.log('[ai-receipt] Auto-discovered Gemini models:', selected);
+        cachedModels = { keyHash: tag, expiresAt: now + MODEL_CACHE_TTL_MS, models: selected };
+        return selected;
+    } catch (err) {
+        clearTimeout(timeoutId);
+        console.warn('[ai-receipt] Model discovery error; using fallback list:', err?.message || err);
+        return FALLBACK_GEMINI_MODELS;
+    }
+}
 
 const PROMPT_LANGUAGE_NAMES = {
     pt: 'Portuguese',
@@ -752,8 +853,9 @@ export function applyDeterministicFiscalValidation(result, userProfile = null, l
  * @param {object|null} userProfile - Perfil fiscal (buildUserProfile) enviado ao modelo
  * @returns {Promise<object>} Dados extraídos + avaliação fiscal FY2026 validada
  */
-export async function processReceiptWithAI(imageInput, userApiKey = null, userProfile = null) {
+export async function processReceiptWithAI(imageInput, userApiKey = null, userProfile = null, options = {}) {
     const locale = getLocale();
+    const onStatus = typeof options?.onStatus === 'function' ? options.onStatus : null;
     const apiKeyToUse = userApiKey || GEMINI_API_KEY;
 
     if (!apiKeyToUse) {
@@ -765,37 +867,49 @@ export async function processReceiptWithAI(imageInput, userApiKey = null, userPr
 
     console.log('[ai-receipt] Calling Gemini API (FY2026 rules)...');
 
-    const bodyJson = JSON.stringify({
-        contents: [{
-            parts: [
-                { text: prompt },
-                { inline_data: { mime_type: mimeType, data: base64 } }
-            ]
-        }],
-        generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 8192,
-            responseMimeType: 'application/json',
-        }
-    });
+    const contentsPayload = [{
+        parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mimeType, data: base64 } }
+        ]
+    }];
 
-    // Libera referência ao base64 imediatamente após serializar o corpo
+    // Libera referência ao base64 imediatamente após montar o payload
     base64 = '';
     mimeType = '';
 
+    const modelList = await discoverLatestGeminiModels(apiKeyToUse);
     let response = null;
     let lastErrorStatus = 0;
     let lastErrorText = '';
-    let usedModel = GEMINI_MODELS[0];
+    let usedModel = modelList[0];
 
-    for (let m = 0; m < GEMINI_MODELS.length; m++) {
-        const model = GEMINI_MODELS[m];
+    for (let m = 0; m < modelList.length; m++) {
+        const model = modelList[m];
         const url = `${GEMINI_API_BASE}/${model}:generateContent`;
-        const maxAttempts = m === 0 ? 2 : 1;
+        const generationConfig = {
+            temperature: 0.1,
+            maxOutputTokens: 2048,
+            responseMimeType: 'application/json',
+        };
+        // Desativa thinking tokens em modelos 2.5 para reduzir latência de ~25s para ~2-4s
+        if (model.startsWith('gemini-2.5-')) {
+            generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const bodyJson = JSON.stringify({
+            contents: contentsPayload,
+            generationConfig,
+        });
 
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-            usedModel = model;
-            console.log(`[ai-receipt] Calling ${model} (attempt ${attempt}/${maxAttempts})...`);
+        usedModel = model;
+        const t0 = Date.now();
+        console.log(`[ai-receipt] Calling ${model} (timeout ${REQUEST_TIMEOUT_MS}ms)...`);
+        if (onStatus) onStatus(model, m + 1, modelList.length);
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+        try {
             response = await fetch(url, {
                 method: 'POST',
                 headers: {
@@ -803,29 +917,42 @@ export async function processReceiptWithAI(imageInput, userApiKey = null, userPr
                     'x-goog-api-key': apiKeyToUse,
                 },
                 body: bodyJson,
+                signal: controller.signal,
             });
-
-            if (response.ok) break;
-
-            lastErrorStatus = response.status;
-            lastErrorText = await response.text();
-            console.warn(`[ai-receipt] ${model} failed (${lastErrorStatus}):`, lastErrorText);
-
-            if (!FALLBACK_STATUS.has(lastErrorStatus)) {
-                throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus, detail: lastErrorText }, locale));
-            }
-            if (attempt < maxAttempts && RETRYABLE_STATUS.has(lastErrorStatus)) {
-                await new Promise(r => setTimeout(r, 1200));
-            }
+        } catch (fetchErr) {
+            clearTimeout(timeoutId);
+            const elapsed = Date.now() - t0;
+            const isTimeout = fetchErr?.name === 'AbortError';
+            lastErrorStatus = isTimeout ? 504 : 0;
+            lastErrorText = isTimeout
+                ? `Timeout after ${Math.round(elapsed / 1000)}s on ${model}`
+                : (fetchErr?.message || 'Network error');
+            console.warn(`[ai-receipt] ${model} ${isTimeout ? 'timed out' : 'network error'} (${elapsed}ms):`, lastErrorText);
+            response = null;
+            continue;
         }
-        if (response && response.ok) break;
+        clearTimeout(timeoutId);
+
+        const elapsed = Date.now() - t0;
+        if (response.ok) {
+            console.log(`[ai-receipt] Success with ${model} in ${elapsed}ms`);
+            break;
+        }
+
+        lastErrorStatus = response.status;
+        lastErrorText = await response.text();
+        console.warn(`[ai-receipt] ${model} failed (${lastErrorStatus}) in ${elapsed}ms:`, lastErrorText);
+
+        // Erros de chave/permissão (401/403) param imediatamente
+        if (!FALLBACK_STATUS.has(lastErrorStatus)) {
+            throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus, detail: lastErrorText }, locale));
+        }
     }
 
     if (!response || !response.ok) {
         console.error('[ai-receipt] All Gemini models failed:', lastErrorStatus, lastErrorText);
-        throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus, detail: lastErrorText }, locale));
+        throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus || 504, detail: lastErrorText }, locale));
     }
-    console.log(`[ai-receipt] Success with model: ${usedModel}`);
 
     const result = await response.json();
     const text = extractTextFromGemini(result);

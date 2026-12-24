@@ -1015,7 +1015,16 @@ export async function renderRecibos(app) {
     try {
       const userProfile = getActiveUserProfile();
       // Passa o Blob diretamente: base64 existe apenas transitoriamente dentro de processReceiptWithAI
-      aiResult = await processReceiptWithAI(captureBlob, userGeminiKey, userProfile);
+      aiResult = await processReceiptWithAI(captureBlob, userGeminiKey, userProfile, {
+        onStatus: (model, step, total) => {
+          if (btn) {
+            btn.innerHTML = `
+              <svg class="spinner" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/></svg>
+              ${escapeHtml(ot('recibos.processingWithAi', {}, locale))} (${escapeHtml(model)} ${step}/${total})
+            `;
+          }
+        },
+      });
       initDraftFromResult(aiResult);
       saveErrorBanner = '';
       storageWarningBanner = '';
