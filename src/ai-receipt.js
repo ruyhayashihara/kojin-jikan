@@ -28,16 +28,17 @@ export { getTransitionalCreditRate, isValidInvoiceNumber };
 const GEMINI_API_KEY = import.meta.env?.VITE_GEMINI_API_KEY;
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const FALLBACK_GEMINI_MODELS = [
-    'gemini-flash-latest',
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash-lite',
     'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
+    'gemini-flash-latest',
 ];
-const EXCLUDED_MODEL_TOKENS = ['tts', 'image', 'audio', 'live', 'embedding', 'robotics', 'computer-use', 'native-audio', 'veo', 'imagen'];
+const EXCLUDED_MODEL_TOKENS = ['tts', 'image', 'audio', 'live', 'embedding', 'robotics', 'computer-use', 'native-audio', 'veo', 'imagen', 'omni'];
 const MODEL_CACHE_TTL_MS = 30 * 60 * 1000;
 const MODEL_DISCOVERY_TIMEOUT_MS = 4000;
-const REQUEST_TIMEOUT_MS = 18000;
+const REQUEST_TIMEOUT_MS = 14000;
 const FALLBACK_STATUS = new Set([404, 429, 500, 503, 504]);
-const MAX_CANDIDATE_MODELS = 4;
+const MAX_CANDIDATE_MODELS = 5;
 
 let cachedModels = { keyHash: '', expiresAt: 0, models: null };
 
@@ -55,13 +56,15 @@ function parseGeminiVersion(name) {
 function isEligibleFlashModel(name, methods) {
     if (!Array.isArray(methods) || !methods.includes('generateContent')) return false;
     if (!name.startsWith('gemini-') || !name.includes('flash')) return false;
+    if (name === 'gemini-2.5-flash-lite') return false; // deprecated (404) for new keys
     if (EXCLUDED_MODEL_TOKENS.some(tok => name.includes(tok))) return false;
     return true;
 }
 
 /**
  * Descobre automaticamente os modelos Flash mais recentes disponíveis na chave do usuário.
- * Usa cache de 30 minutos e fallback seguro se a descoberta falhar/exceder 4s.
+ * Intercala `flash-lite` (baixa latência) e `flash` (maior capacidade) para nunca preencher
+ * todos os slots com uma única família congestionada (ex.: pico 503 nos 3.x-flash).
  */
 async function discoverLatestGeminiModels(apiKey) {
     const tag = quickKeyTag(apiKey);
@@ -89,44 +92,51 @@ async function discoverLatestGeminiModels(apiKey) {
         const data = await res.json();
         const rawList = Array.isArray(data?.models) ? data.models : [];
 
-        const candidates = rawList
-            .map(item => ({
-                name: String(item?.name || '').replace(/^models\//, '').trim(),
-                methods: item?.supportedGenerationMethods || [],
-            }))
-            .filter(item => isEligibleFlashModel(item.name, item.methods))
-            .map(item => item.name);
+        const available = [...new Set(
+            rawList
+                .map(item => ({
+                    name: String(item?.name || '').replace(/^models\//, '').trim(),
+                    methods: item?.supportedGenerationMethods || [],
+                }))
+                .filter(item => isEligibleFlashModel(item.name, item.methods))
+                .map(item => item.name)
+        )];
 
-        if (candidates.length === 0) {
+        if (available.length === 0) {
             return FALLBACK_GEMINI_MODELS;
         }
 
-        // Ordena: alias oficial `gemini-flash-latest` primeiro, depois estáveis por versão decrescente,
-        // depois flash-lite estáveis, e por último preview/exp.
-        const ranked = [...new Set(candidates)].sort((a, b) => {
-            const rank = (n) => {
-                if (n === 'gemini-flash-latest') return 0;
-                const isPreview = n.includes('preview') || n.includes('-exp');
-                const isLite = n.includes('flash-lite');
-                if (!isPreview && !isLite) return 1;
-                if (!isPreview && isLite) return 2;
-                if (n === 'gemini-flash-lite-latest') return 3;
-                return isLite ? 5 : 4;
-            };
-            const ra = rank(a);
-            const rb = rank(b);
-            if (ra !== rb) return ra - rb;
-            return parseGeminiVersion(b) - parseGeminiVersion(a);
-        });
+        const isStableLite = (n) => n.includes('flash-lite') && !n.includes('preview') && !n.includes('-exp') && n !== 'gemini-flash-lite-latest';
+        const isStableFlash = (n) => n.includes('flash') && !n.includes('flash-lite') && !n.includes('preview') && !n.includes('-exp') && n !== 'gemini-flash-latest';
 
-        const selected = ranked.slice(0, MAX_CANDIDATE_MODELS);
-        // Garante fallback conhecido se ainda houver espaço
-        for (const fb of FALLBACK_GEMINI_MODELS) {
+        const liteStable = available.filter(isStableLite).sort((a, b) => parseGeminiVersion(b) - parseGeminiVersion(a));
+        const flashStable = available.filter(isStableFlash).sort((a, b) => parseGeminiVersion(b) - parseGeminiVersion(a));
+
+        const selected = [];
+        const addIfPresent = (name) => {
+            if (name && available.includes(name) && !selected.includes(name) && selected.length < MAX_CANDIDATE_MODELS) {
+                selected.push(name);
+            }
+        };
+
+        // 1) Alias mais recente de flash-lite (rápido e resiliente a picos)
+        addIfPresent('gemini-flash-lite-latest');
+        // 2) Versão estável mais recente de flash-lite
+        if (liteStable[0]) addIfPresent(liteStable[0]);
+        // 3) gemini-2.5-flash (estável e confiável com thinkingBudget: 0)
+        addIfPresent('gemini-2.5-flash');
+        // 4) Versão estável mais recente de flash (ex.: 3.8-flash quando normalizar)
+        if (flashStable[0]) addIfPresent(flashStable[0]);
+        // 5) Alias gemini-flash-latest como último recurso
+        addIfPresent('gemini-flash-latest');
+
+        // Preenche eventuais espaços com o restante da descoberta / fallbacks
+        for (const extra of [...liteStable, ...flashStable, ...FALLBACK_GEMINI_MODELS]) {
             if (selected.length >= MAX_CANDIDATE_MODELS) break;
-            if (!selected.includes(fb)) selected.push(fb);
+            if (!selected.includes(extra)) selected.push(extra);
         }
 
-        console.log('[ai-receipt] Auto-discovered Gemini models:', selected);
+        console.log('[ai-receipt] Auto-discovered Gemini models (diverse fast-first):', selected);
         cachedModels = { keyHash: tag, expiresAt: now + MODEL_CACHE_TTL_MS, models: selected };
         return selected;
     } catch (err) {
