@@ -288,14 +288,14 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
     return `
       <tr class="${r.total > 0 ? 'row-worked' : 'row-empty'} ${dayClass}">
-        <td class="col-center" style="font-weight: 600; color: ${dayColor};">${r.dia} (${escapeHtml(r.dowLabel)})</td>
-        <td class="col-center">${r.entrada}</td>
-        <td class="col-center">${r.saida}</td>
-        <td class="col-center">${r.intervalo}</td>
-        <td class="col-center" style="font-weight: 600;">${r.total > 0 ? formatHours(r.total) : '—'}</td>
-        <td class="col-center col-extra">${r.horasExtras > 0 ? `+${formatHours(r.horasExtras)}` : '—'}</td>
-        <td class="col-center col-noturno">${r.horasNoturnas > 0 ? `+${formatHours(r.horasNoturnas)}` : '—'}</td>
-        <td class="col-right" style="font-weight: 600;">${r.subtotalDia > 0 ? `¥${Math.round(r.subtotalDia).toLocaleString('ja-JP')}` : '—'}</td>
+        <td class="col-center col-day" style="font-weight: 600; color: ${dayColor};">${r.dia} (${escapeHtml(r.dowLabel)})</td>
+        <td class="col-center col-nowrap">${r.entrada}</td>
+        <td class="col-center col-nowrap">${r.saida}</td>
+        <td class="col-center col-nowrap">${r.intervalo}</td>
+        <td class="col-center col-nowrap" style="font-weight: 600;">${r.total > 0 ? formatHours(r.total) : '—'}</td>
+        <td class="col-center col-nowrap col-extra">${r.horasExtras > 0 ? `+${formatHours(r.horasExtras)}` : '—'}</td>
+        <td class="col-center col-nowrap col-noturno">${r.horasNoturnas > 0 ? `+${formatHours(r.horasNoturnas)}` : '—'}</td>
+        <td class="col-right col-nowrap" style="font-weight: 600;">${r.subtotalDia > 0 ? `¥${Math.round(r.subtotalDia).toLocaleString('ja-JP')}` : '—'}</td>
         <td class="col-obs">${r.obs ? escapeHtml(r.obs) : ''}</td>
       </tr>
     `;
@@ -307,22 +307,22 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
       <table class="data-table">
         <thead>
           <tr>
-            <th>${escapeHtml(gt('pdfExport.discountsDesc', {}, locale))}</th>
-            <th class="col-center">${escapeHtml(gt('pdfExport.discountsType', {}, locale))}</th>
-            <th class="col-right">${escapeHtml(gt('pdfExport.discountsValue', {}, locale))}</th>
+            <th style="width: 60%; text-align: left;">${escapeHtml(gt('pdfExport.discountsDesc', {}, locale))}</th>
+            <th class="col-center col-nowrap" style="width: 22%;">${escapeHtml(gt('pdfExport.discountsType', {}, locale))}</th>
+            <th class="col-right col-nowrap" style="width: 18%;">${escapeHtml(gt('pdfExport.discountsValue', {}, locale))}</th>
           </tr>
         </thead>
         <tbody>
           ${descontosDetalhados.map(d => `
             <tr>
               <td>${escapeHtml(d.descricao)}</td>
-              <td class="col-center">${escapeHtml(d.tipo)}</td>
-              <td class="col-right" style="color: #b91c1c; font-weight: 600;">-¥${Math.round(d.valor).toLocaleString('ja-JP')}</td>
+              <td class="col-center col-nowrap">${escapeHtml(d.tipo)}</td>
+              <td class="col-right col-nowrap" style="color: #b91c1c; font-weight: 600;">-¥${Math.round(d.valor).toLocaleString('ja-JP')}</td>
             </tr>
           `).join('')}
           <tr class="total-row">
             <td colspan="2"><strong>${escapeHtml(gt('pdfExport.discountsTotal', {}, locale))}</strong></td>
-            <td class="col-right" style="color: #b91c1c;"><strong>-¥${Math.round(totalDescontos).toLocaleString('ja-JP')}</strong></td>
+            <td class="col-right col-nowrap" style="color: #b91c1c;"><strong>-¥${Math.round(totalDescontos).toLocaleString('ja-JP')}</strong></td>
           </tr>
         </tbody>
       </table>
@@ -483,25 +483,30 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     /* Tabela de Horas */
     .data-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin-bottom: 6px;
-      font-size: 8pt;
+      font-size: 7.8pt;
+      font-variant-numeric: tabular-nums;
     }
     .data-table th, .data-table td {
       border: 1px solid #cbd5e1;
-      padding: 2.2px 3.5px;
-      line-height: 1.2;
+      padding: 2.5px 4px;
+      line-height: 1.25;
+      vertical-align: middle;
     }
     .data-table th {
       background: #f1f5f9;
       color: #334155;
       font-weight: 700;
       text-align: center;
-      font-size: 7.5pt;
+      font-size: 7.2pt;
     }
     .col-center { text-align: center; }
     .col-right { text-align: right; }
-    .col-obs { font-size: 7pt; color: #475569; max-width: 130px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .col-nowrap { white-space: nowrap; }
+    .col-day { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .col-obs { font-size: 7pt; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     .col-extra { color: #b45309; }
     .col-noturno { color: #6d28d9; }
@@ -651,26 +656,26 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     <table class="data-table">
       <thead>
         <tr>
-          <th style="width: 48px;">${escapeHtml(gt('pdfExport.colDay', {}, locale))}</th>
-          <th style="width: 58px;">${escapeHtml(gt('pdfExport.colIn', {}, locale))}</th>
-          <th style="width: 58px;">${escapeHtml(gt('pdfExport.colOut', {}, locale))}</th>
-          <th style="width: 45px;">${escapeHtml(gt('pdfExport.colBreak', {}, locale))}</th>
-          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colHours', {}, locale))}</th>
-          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colExtra', {}, locale))}</th>
-          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colNight', {}, locale))}</th>
-          <th style="width: 75px;">${escapeHtml(gt('pdfExport.colSubtotal', {}, locale))}</th>
-          <th>${escapeHtml(gt('pdfExport.colNotes', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 10.5%;">${escapeHtml(gt('pdfExport.colDay', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 8%;">${escapeHtml(gt('pdfExport.colIn', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 8.5%;">${escapeHtml(gt('pdfExport.colOut', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 6.5%;">${escapeHtml(gt('pdfExport.colBreak', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 6.5%;">${escapeHtml(gt('pdfExport.colHours', {}, locale))}</th>
+          <th style="width: 9.5%;">${escapeHtml(gt('pdfExport.colExtra', {}, locale))}</th>
+          <th style="width: 9.5%;">${escapeHtml(gt('pdfExport.colNight', {}, locale))}</th>
+          <th class="col-nowrap" style="width: 11%;">${escapeHtml(gt('pdfExport.colSubtotal', {}, locale))}</th>
+          <th style="width: 30%;">${escapeHtml(gt('pdfExport.colNotes', {}, locale))}</th>
         </tr>
       </thead>
       <tbody>
         ${rowsHtml}
         <tr class="total-row">
-          <td colspan="4" class="col-center"><strong>${escapeHtml(gt('pdfExport.totalsLabel', {}, locale))}</strong></td>
-          <td class="col-center"><strong>${formatHours(totalHorasMes)}</strong></td>
-          <td class="col-center col-extra"><strong>${formatHours(totalHorasExtrasMes)}</strong></td>
-          <td class="col-center col-noturno"><strong>${formatHours(totalHorasNoturnasMes)}</strong></td>
-          <td class="col-right"><strong>¥${Math.round(subtotalBrutoMes).toLocaleString('ja-JP')}</strong></td>
-          <td class="col-center" style="font-size: 7.5pt;">${escapeHtml(gt('pdfExport.totalsDays', { days: diasTrabalhados }, locale))}</td>
+          <td colspan="4" class="col-center col-nowrap"><strong>${escapeHtml(gt('pdfExport.totalsLabel', {}, locale))}</strong></td>
+          <td class="col-center col-nowrap"><strong>${formatHours(totalHorasMes)}</strong></td>
+          <td class="col-center col-nowrap col-extra"><strong>${formatHours(totalHorasExtrasMes)}</strong></td>
+          <td class="col-center col-nowrap col-noturno"><strong>${formatHours(totalHorasNoturnasMes)}</strong></td>
+          <td class="col-right col-nowrap"><strong>¥${Math.round(subtotalBrutoMes).toLocaleString('ja-JP')}</strong></td>
+          <td class="col-center col-nowrap" style="font-size: 7.3pt;">${escapeHtml(gt('pdfExport.totalsDays', { days: diasTrabalhados }, locale))}</td>
         </tr>
       </tbody>
     </table>
