@@ -6305,25 +6305,9 @@ body[data-role="gestor"] .mobile-topbar {
     white-space: nowrap;
   }
 
-  /* Compact horizontal-scroll hint pill (mobile ledger view) */
+  /* Hide horizontal-scroll hint on mobile — 6-column table fits without scrolling */
   .mobile-timesheet-hint {
-    display: flex !important;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.4rem 0.75rem;
-    margin-bottom: 0.55rem;
-    font-size: 0.72rem;
-    line-height: 1.3;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.72);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    color: var(--color-text-secondary);
-  }
-
-  :is([data-theme="dark"], .dark) .mobile-timesheet-hint {
-    background: rgba(22, 28, 40, 0.72);
-    border-color: rgba(255, 255, 255, 0.10);
-    color: #CBD5E1;
+    display: none !important;
   }
 
   /* Elegant high-density Liquid Glass monthly table (<= 768px) */
@@ -6335,9 +6319,7 @@ body[data-role="gestor"] .mobile-topbar {
     min-width: 0;
     padding: 0 !important;
     margin: 0 0 var(--space-4);
-    overflow-x: auto !important;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
+    overflow: hidden !important;
     background: rgba(255, 255, 255, 0.90) !important;
     border: 1px solid rgba(15, 23, 42, 0.10) !important;
     border-radius: 16px !important;
@@ -6355,12 +6337,20 @@ body[data-role="gestor"] .mobile-topbar {
   .timesheet-table {
     display: table;
     width: 100%;
-    min-width: 440px;
+    min-width: 0 !important;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.72rem;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Hide 残業 (Extras) and 深夜 (Noturno) on mobile — full details open in day modal */
+  .timesheet-table thead th:nth-child(6),
+  .timesheet-table thead th:nth-child(7),
+  .timesheet-table tbody td.col-extra,
+  .timesheet-table tbody td.col-noturno {
+    display: none !important;
   }
 
   .timesheet-table thead {
