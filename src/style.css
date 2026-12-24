@@ -6305,12 +6305,28 @@ body[data-role="gestor"] .mobile-topbar {
     white-space: nowrap;
   }
 
-  /* Hide horizontal-scroll hint on mobile — replaced by zero-scroll day cards */
+  /* Compact horizontal-scroll hint pill (mobile ledger view) */
   .mobile-timesheet-hint {
-    display: none !important;
+    display: flex !important;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.4rem 0.75rem;
+    margin-bottom: 0.55rem;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    color: var(--color-text-secondary);
   }
 
-  /* Zero-horizontal-scroll Liquid Glass responsive day cards (<= 768px) */
+  :is([data-theme="dark"], .dark) .mobile-timesheet-hint {
+    background: rgba(22, 28, 40, 0.72);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #CBD5E1;
+  }
+
+  /* Elegant high-density Liquid Glass monthly table (<= 768px) */
   .timesheet-wrapper,
   .timesheet-wrapper.card {
     display: block;
@@ -6319,262 +6335,238 @@ body[data-role="gestor"] .mobile-topbar {
     min-width: 0;
     padding: 0 !important;
     margin: 0 0 var(--space-4);
-    overflow: visible !important;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+    overflow-x: auto !important;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    background: rgba(255, 255, 255, 0.90) !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    border-radius: 16px !important;
+    box-shadow: var(--shadow-md) !important;
+    backdrop-filter: var(--glass-blur) !important;
+    -webkit-backdrop-filter: var(--glass-blur) !important;
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-wrapper,
+  :is([data-theme="dark"], .dark) .timesheet-wrapper.card {
+    background: rgba(16, 22, 34, 0.90) !important;
+    border-color: rgba(255, 255, 255, 0.10) !important;
   }
 
   .timesheet-table {
-    display: block;
+    display: table;
     width: 100%;
-    min-width: 0 !important;
+    min-width: 440px;
     border-collapse: separate;
     border-spacing: 0;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
   }
 
   .timesheet-table thead {
-    display: none !important;
+    display: table-header-group !important;
+  }
+
+  .timesheet-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 0.48rem 0.28rem;
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-align: center;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+    background: rgba(241, 245, 249, 0.96);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.10);
+  }
+
+  .timesheet-table thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    text-align: center;
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+    border-right: 1px solid rgba(15, 23, 42, 0.06);
+  }
+
+  .timesheet-table thead th:last-child {
+    text-align: right;
+    padding-right: 0.5rem;
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-table thead th {
+    color: #CBD5E1;
+    background: rgba(24, 33, 49, 0.96);
+    border-bottom-color: rgba(255, 255, 255, 0.10);
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-table thead th:first-child {
+    border-right-color: rgba(255, 255, 255, 0.06);
   }
 
   .timesheet-table tbody {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    width: 100%;
+    display: table-row-group;
   }
 
   .timesheet-table tr.timesheet-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-areas:
-      "date     date     subtotal subtotal"
-      "entrada  saida    intervalo total"
-      "extra    extra    noturno  noturno";
-    column-gap: 0.4rem;
-    row-gap: 0.45rem;
-    align-items: center;
-    width: 100%;
-    min-width: 0;
-    padding: 0.65rem 0.8rem;
-    background: rgba(255, 255, 255, 0.88);
-    border: 1px solid rgba(15, 23, 42, 0.12);
-    border-radius: 16px;
-    box-shadow: var(--shadow-sm);
-    transition: transform var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+    display: table-row;
+    background: transparent;
+    transition: background-color 120ms ease;
   }
 
-  :is([data-theme="dark"], .dark) .timesheet-table tr.timesheet-row {
-    background: rgba(22, 28, 40, 0.88);
-    border-color: rgba(255, 255, 255, 0.14);
+  .timesheet-table tr.timesheet-row:nth-child(even) {
+    background: rgba(15, 23, 42, 0.022);
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-table tr.timesheet-row:nth-child(even) {
+    background: rgba(255, 255, 255, 0.025);
   }
 
   .timesheet-table tr.timesheet-row:active {
-    transform: scale(0.99);
+    background: rgba(10, 132, 255, 0.10) !important;
   }
 
-  /* Weekend & overtime cohesive full-card tints */
+  /* Weekend & overtime refined row tints */
   .timesheet-table tr.timesheet-row.row-weekend.is-saturday {
-    background: linear-gradient(145deg, rgba(239, 246, 255, 0.82), rgba(255, 255, 255, 0.72));
-    border-color: rgba(59, 130, 246, 0.24);
+    background: rgba(59, 130, 246, 0.08);
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tr.timesheet-row.row-weekend.is-saturday {
-    background: linear-gradient(145deg, rgba(23, 37, 84, 0.46), rgba(22, 28, 40, 0.66));
-    border-color: rgba(96, 165, 250, 0.28);
+    background: rgba(37, 99, 235, 0.14);
   }
 
   .timesheet-table tr.timesheet-row.row-weekend.is-sunday {
-    background: linear-gradient(145deg, rgba(254, 242, 242, 0.84), rgba(255, 255, 255, 0.72));
-    border-color: rgba(239, 68, 68, 0.24);
+    background: rgba(239, 68, 68, 0.08);
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tr.timesheet-row.row-weekend.is-sunday {
-    background: linear-gradient(145deg, rgba(69, 10, 10, 0.38), rgba(22, 28, 40, 0.66));
-    border-color: rgba(248, 113, 113, 0.28);
+    background: rgba(220, 38, 38, 0.14);
   }
 
   .timesheet-table tr.timesheet-row.row-overtime {
-    background: linear-gradient(145deg, rgba(254, 252, 232, 0.88), rgba(255, 255, 255, 0.74)) !important;
-    border-color: rgba(217, 119, 6, 0.30);
+    background: rgba(245, 158, 11, 0.09);
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tr.timesheet-row.row-overtime {
-    background: linear-gradient(145deg, rgba(69, 26, 3, 0.42), rgba(22, 28, 40, 0.66)) !important;
-    border-color: rgba(251, 191, 36, 0.32);
+    background: rgba(245, 158, 11, 0.13);
   }
 
-  /* Reset table cell defaults & sticky rules inside cards */
   .timesheet-table tbody td {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 0.1rem;
-    position: static !important;
-    width: auto !important;
-    min-width: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    background: transparent !important;
+    display: table-cell;
+    padding: 0.34rem 0.26rem;
+    text-align: center;
+    vertical-align: middle;
     white-space: nowrap;
-    text-align: left;
-    font-size: 0.82rem;
-    line-height: 1.25;
-  }
-
-  /* Card header row: Date (left) + Subtotal (right) */
-  .timesheet-table tbody td.col-date {
-    grid-area: date;
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: flex-start;
-    gap: 0.35rem;
-    padding-bottom: 0.4rem !important;
-    border-bottom: 1px solid var(--color-border-subtle) !important;
-    font-family: var(--font-display);
-    font-size: 0.92rem;
-    font-weight: 700;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
     color: var(--color-text);
-    background: transparent !important;
   }
 
-  .timesheet-table tbody td.col-date br {
-    display: none;
+  :is([data-theme="dark"], .dark) .timesheet-table tbody td {
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+    color: #E2E8F0;
+  }
+
+  .timesheet-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  /* Sticky Date column with subtle weekend accent bar */
+  .timesheet-table tbody td.col-date {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 44px;
+    padding: 0.3rem 0.35rem;
+    text-align: center;
+    font-weight: 700;
+    font-size: 0.72rem;
+    line-height: 1.05;
+    background: rgba(255, 255, 255, 0.96);
+    border-right: 1px solid rgba(15, 23, 42, 0.06);
+    color: var(--color-text);
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-table tbody td.col-date {
+    background: rgba(18, 25, 38, 0.96);
+    border-right-color: rgba(255, 255, 255, 0.06);
+    color: #F1F5F9;
   }
 
   .timesheet-table tbody td.col-date .timesheet-day-name {
-    font-family: var(--font-family);
-    font-size: 0.76rem;
+    display: block;
+    font-size: 0.58rem;
     font-weight: 500;
+    margin-top: 1px;
     color: var(--color-text-muted);
   }
 
   .timesheet-table tr.row-weekend.is-saturday td.col-date {
-    background: transparent !important;
-    color: #2563EB !important;
+    background: rgba(235, 244, 255, 0.98);
+    color: #2563EB;
+    box-shadow: inset 3px 0 0 #3B82F6;
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tr.row-weekend.is-saturday td.col-date {
-    background: transparent !important;
-    color: #60A5FA !important;
+    background: rgba(23, 39, 71, 0.98);
+    color: #60A5FA;
+    box-shadow: inset 3px 0 0 #3B82F6;
   }
 
   .timesheet-table tr.row-weekend.is-sunday td.col-date {
-    background: transparent !important;
-    color: #B91C1C !important;
+    background: rgba(254, 238, 238, 0.98);
+    color: #DC2626;
+    box-shadow: inset 3px 0 0 #EF4444;
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tr.row-weekend.is-sunday td.col-date {
-    background: transparent !important;
-    color: #F87171 !important;
+    background: rgba(58, 22, 26, 0.98);
+    color: #F87171;
+    box-shadow: inset 3px 0 0 #EF4444;
   }
 
   .timesheet-table tr.row-overtime td.col-date {
-    background: transparent !important;
-    color: #B45309 !important;
+    box-shadow: inset 3px 0 0 #F59E0B;
   }
 
-  :is([data-theme="dark"], .dark) .timesheet-table tr.row-overtime td.col-date {
-    background: transparent !important;
-    color: #FBBF24 !important;
-  }
-
-  .timesheet-table tbody td.col-subtotal {
-    grid-area: subtotal;
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: flex-end;
-    gap: 0.35rem;
-    padding-bottom: 0.4rem !important;
-    border-bottom: 1px solid var(--color-border-subtle) !important;
-    font-size: 0.92rem;
+  /* Worked hours highlight column */
+  .timesheet-table tbody td.col-total {
     font-weight: 700;
-    font-variant-numeric: tabular-nums;
+    color: var(--color-primary-text);
+  }
+
+  :is([data-theme="dark"], .dark) .timesheet-table tbody td.col-total {
+    color: #60A5FA;
+  }
+
+  /* Compact overtime/night badges inside cells */
+  .timesheet-table tbody .badge-extra,
+  .timesheet-table tbody .badge-noturno {
+    display: inline-block;
+    padding: 0.08rem 0.3rem;
+    font-size: 0.64rem;
+    line-height: 1.25;
+    border-radius: 6px;
+  }
+
+  /* Right-aligned currency subtotal */
+  .timesheet-table tbody td.col-subtotal {
+    text-align: right;
+    padding-right: 0.5rem;
+    font-weight: 700;
+    font-size: 0.73rem;
     color: var(--color-text);
   }
 
-  .timesheet-table tbody td.col-subtotal::before {
-    content: attr(data-label);
-    font-size: 0.65rem;
-    font-weight: 600;
-    color: var(--color-text-muted);
-    letter-spacing: 0.02em;
+  :is([data-theme="dark"], .dark) .timesheet-table tbody td.col-subtotal {
+    color: #F8FAFC;
   }
 
-  /* Compact 4-column time & total grid */
-  .timesheet-table tbody td:nth-child(2) { grid-area: entrada; }
-  .timesheet-table tbody td:nth-child(3) { grid-area: saida; }
-  .timesheet-table tbody td:nth-child(4) { grid-area: intervalo; }
-  .timesheet-table tbody td.col-total    { grid-area: total; }
-
-  .timesheet-table tbody td:nth-child(2),
-  .timesheet-table tbody td:nth-child(3),
-  .timesheet-table tbody td:nth-child(4),
-  .timesheet-table tbody td.col-total {
-    align-items: center;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-  }
-
-  .timesheet-table tbody td:nth-child(2)::before,
-  .timesheet-table tbody td:nth-child(3)::before,
-  .timesheet-table tbody td:nth-child(4)::before,
-  .timesheet-table tbody td.col-total::before {
-    content: attr(data-label);
-    font-size: 0.64rem;
-    font-weight: 600;
-    color: var(--color-text-muted);
-    letter-spacing: 0.02em;
-  }
-
-  .timesheet-table tbody td.col-total {
-    color: var(--color-primary-text);
-    font-weight: 700;
-  }
-
-  /* Bottom 2-column compact chip row: 残業 | 深夜 */
-  .timesheet-table tbody td.col-extra {
-    grid-area: extra;
-  }
-
-  .timesheet-table tbody td.col-noturno {
-    grid-area: noturno;
-  }
-
-  .timesheet-table tbody td.col-extra,
-  .timesheet-table tbody td.col-noturno {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.35rem;
-    padding: 0.28rem 0.55rem !important;
-    background: var(--color-surface-subtle) !important;
-    border: 1px solid var(--color-border-subtle) !important;
-    border-radius: 10px;
-    font-size: 0.76rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .timesheet-table tbody td.col-extra::before,
-  .timesheet-table tbody td.col-noturno::before {
-    content: attr(data-label);
-    font-size: 0.66rem;
-    font-weight: 600;
-    color: var(--color-text-secondary);
-  }
-
-  .timesheet-table tbody .badge-extra,
-  .timesheet-table tbody .badge-noturno {
-    padding: 0.08rem 0.4rem;
-    font-size: 0.70rem;
-    line-height: 1.3;
-    border-radius: var(--radius-pill);
+  /* Suppress card-mode pseudo-labels */
+  .timesheet-table tbody td::before {
+    content: none !important;
   }
 
   /* Compact 2-column Liquid Glass Summary Bar (registro-horas) */
