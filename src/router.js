@@ -1,6 +1,10 @@
 import { supabase } from './supabaseClient.js';
 import { isUsuarioAdmin } from './licencas-service.js';
 import { getLocale, LOCALE_META, t } from './i18n.js';
+import { renderLivroDiario } from './pages/livro-diario.js';
+import { renderBalanco } from './pages/balanco.js';
+import { renderImportarExtratos } from './pages/importar-extratos.js';
+import { renderDeclaracaoNavi } from './pages/declaracao-navi.js';
 
 const routes = {};
 let currentCleanup = null;
@@ -8,6 +12,12 @@ let currentCleanup = null;
 export function registerRoute(path, handler) {
     routes[path] = handler;
 }
+
+// V3 accounting & tax filing routes
+registerRoute('/livro-diario', renderLivroDiario);
+registerRoute('/balanco', renderBalanco);
+registerRoute('/importar-extratos', renderImportarExtratos);
+registerRoute('/declaracao-navi', renderDeclaracaoNavi);
 
 export async function navigate(path) {
     window.location.hash = path;

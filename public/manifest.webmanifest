@@ -1,0 +1,26 @@
+{
+  "name": "マイ個人 — 会計・確定申告",
+  "short_name": "マイ個人",
+  "description": "個人事業主のための会計・確定申告・勤務管理アプリ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0A84FF",
+  "background_color": "#F0F6FF",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./logo.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

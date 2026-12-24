@@ -8,6 +8,7 @@ import { getLocale, getIntlLocale, MONTHS_FULL, renderLangSwitcher } from '../i1
 import { ot } from '../locales/ops-i18n.js';
 import { tt } from '../locales/tax-i18n.js';
 import { calcEffectiveDeductionAmount, isValidInvoiceNumber, toFiniteNumber } from '../tax/rules-jp.js';
+import { buildSyncedJournalEntries } from '../ledger/ledger-sync.js';
 
 function isMissingColumnError(error) {
   if (!error) return false;
@@ -19,6 +20,32 @@ function isMissingColumnError(error) {
     msg.includes('does not exist') ||
     msg.includes('schema cache') ||
     msg.includes('could not find the')
+  );
+}
+
+function isMissingTableError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || error.details || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('could not find the table') ||
+    (msg.includes('relation') && msg.includes('does not exist')) ||
+    msg.includes('schema cache')
+  );
+}
+
+function isLedgerLockError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === '23514' ||
+    msg.includes('locked') ||
+    msg.includes('優良な電子帳簿') ||
+    msg.includes('append-only') ||
+    msg.includes('赤黒訂正')
   );
 }
 
@@ -246,6 +273,161 @@ export async function renderDespesas(app) {
     return { total: Math.round(total * 100) / 100, revisadas, pendentes, pctRevisadas };
   }
 
+  // --- V3-17 non-blocking ledger sync helpers ---
+  async function trySyncDespesaToLedger(despesaRow, year, locale) {
+    try {
+      if (!despesaRow?.id) return { skipped: 'missing_id' };
+      const txYear = Number(String(despesaRow.data_recibo || '').slice(0, 4)) || year;
+
+      const fRes = await supabase
+        .from('fiscal_year_settings')
+        .select('ano_fiscal, locked_at, excellent_electronic_books_enabled')
+        .eq('usuario_id', user.id)
+        .eq('ano_fiscal', txYear)
+        .maybeSingle();
+
+      if (fRes.error) {
+        if (isMissingTableError(fRes.error)) return { skipped: 'migration_missing' };
+        console.warn('[despesas] V3 fiscal_year_settings check skipped:', fRes.error.message);
+        return { skipped: 'settings_error' };
+      }
+      const fiscalSettings = fRes.data || null;
+      if (fiscalSettings?.locked_at) {
+        return { skipped: 'year_locked' };
+      }
+
+      const existingRes = await supabase
+        .from('journal_entries')
+        .select('id, entry_no, source_table, source_id, status')
+        .eq('usuario_id', user.id)
+        .eq('ano_fiscal', txYear);
+
+      if (existingRes.error) {
+        if (isMissingTableError(existingRes.error)) return { skipped: 'migration_missing' };
+        console.warn('[despesas] V3 journal_entries check skipped:', existingRes.error.message);
+        return { skipped: 'ledger_error' };
+      }
+
+      const existingEntries = existingRes.data || [];
+      const alreadyPosted = existingEntries.find(
+        e => e.source_table === 'despesa' && String(e.source_id) === String(despesaRow.id) && e.status === 'posted'
+      );
+      if (alreadyPosted) {
+        showToast(escapeHtml(loc(
+          'Despesa atualizada. O lançamento já existente no 仕訳帳 não foi alterado — use 赤黒訂正 em #/livro-diario se precisar corrigir.',
+          '経費を更新しました。仕訳帳の既存仕訳は保護されているため、金額・科目変更は仕訳帳（#/livro-diario）で赤黒訂正を行ってください。',
+          'Expense updated. Existing journal entry was preserved — use red-black reversal in #/livro-diario if adjustment is needed.',
+          'Gasto actualizado. El asiento existente en 仕訳帳 se preservó; use reversión en #/livro-diario si necesita ajustarlo.',
+          locale
+        )), 'warning', 5200);
+        return { skipped: 'already_exists' };
+      }
+
+      const syncOut = buildSyncedJournalEntries({
+        year: txYear,
+        despesas: [{
+          ...despesaRow,
+          data_despesa: despesaRow.data_recibo || despesaRow.data_despesa,
+        }],
+        existingEntries,
+        profile: {},
+        fiscalSettings,
+        usuarioId: user.id,
+        actorId: user.id,
+      });
+
+      if (!syncOut.entries.length) {
+        return { skipped: 'no_entry_created' };
+      }
+
+      const entry = syncOut.entries[0];
+      const { id: _tmpEntryId, lines = [], ...entryPayload } = entry;
+      const insEntry = await supabase
+        .from('journal_entries')
+        .insert(entryPayload)
+        .select('id')
+        .single();
+
+      if (insEntry.error) {
+        if (isMissingTableError(insEntry.error)) return { skipped: 'migration_missing' };
+        if (String(insEntry.error.code || '') === '23505') return { skipped: 'already_synced' };
+        if (isLedgerLockError(insEntry.error)) {
+          showToast(escapeHtml(loc(
+            'Despesa salva, mas o ano está travado no 仕訳帳 (優良な電子帳簿保存).',
+            '経費は保存済みですが、仕訳帳がロックされているため自動記帳をスキップしました。',
+            'Expense saved, but journal auto-sync was skipped (year locked / excellent mode).',
+            'Gasto guardado, pero se omitió la sincronización contable (año bloqueado).',
+            locale
+          )), 'warning', 4800);
+          return { skipped: 'locked_or_excellent' };
+        }
+        console.warn('[despesas] V3 journal_entries insert skipped:', insEntry.error.message);
+        return { skipped: 'insert_error' };
+      }
+
+      const dbEntryId = insEntry.data.id;
+      const linePayloads = lines.map(({ id: _tmpLineId, entry_id: _tmpRef, ...rest }) => ({
+        ...rest,
+        entry_id: dbEntryId,
+      }));
+      if (linePayloads.length > 0) {
+        const insLines = await supabase.from('journal_lines').insert(linePayloads);
+        if (insLines.error) {
+          console.warn('[despesas] V3 journal_lines insert warning:', insLines.error.message);
+        }
+      }
+
+      if (syncOut.auditLog?.length > 0) {
+        const { id: _tmpAuditId, entry_id: _tmpAuditRef, ...auditPayload } = syncOut.auditLog[0];
+        const insAudit = await supabase.from('journal_audit_log').insert({
+          ...auditPayload,
+          entry_id: dbEntryId,
+          usuario_id: user.id,
+          actor_id: user.id,
+        });
+        if (insAudit.error) {
+          console.warn('[despesas] V3 journal_audit_log insert warning:', insAudit.error.message);
+        }
+      }
+
+      return { synced: true, entryId: dbEntryId };
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        console.warn('[despesas] Non-blocking V3 ledger sync failed:', err?.message || err);
+      }
+      return { skipped: 'exception' };
+    }
+  }
+
+  async function warnIfLinkedJournalEntryExists(despesaId, locale) {
+    try {
+      const checkRes = await supabase
+        .from('journal_entries')
+        .select('id, entry_no')
+        .eq('usuario_id', user.id)
+        .eq('source_table', 'despesa')
+        .eq('source_id', String(despesaId))
+        .eq('status', 'posted')
+        .limit(1);
+
+      if (checkRes.error) {
+        if (isMissingTableError(checkRes.error)) return;
+        return;
+      }
+      if (Array.isArray(checkRes.data) && checkRes.data.length > 0) {
+        showToast(escapeHtml(loc(
+          'Atenção: existe um lançamento vinculado no 仕訳帳 que NÃO foi excluído. Faça a reversão (赤黒訂正) em #/livro-diario.',
+          '注意：仕訳帳に紐付く仕訳が存在するため自動削除は行っていません。#/livro-diario から赤黒訂正で取り消してください。',
+          'Note: a linked journal entry was NOT deleted. Please reverse it (赤黒訂正) in #/livro-diario.',
+          'Aviso: el asiento vinculado en 仕訳帳 NO fue eliminado. Reviértalo (赤黒訂正) en #/livro-diario.',
+          locale
+        )), 'warning', 6000);
+      }
+    } catch {
+      // Never block V2 delete flow
+    }
+  }
+
   // --- Delete ---
   async function deleteDespesa(id) {
     const locale = getLocale();
@@ -274,6 +456,8 @@ export async function renderDespesas(app) {
     }
     despesas = despesas.filter(d => String(d.id) !== String(id));
     renderContent();
+    // Never silently delete a V3 journal_entry — only warn gracefully if one exists
+    await warnIfLinkedJournalEntryExists(id, locale);
   }
 
   // Custom confirm modal (replaces window.confirm)
@@ -404,7 +588,10 @@ export async function renderDespesas(app) {
     }
 
     const idx = despesas.findIndex(d => d.id === editingDespesa.id);
-    if (idx >= 0) despesas[idx] = { ...despesas[idx], ...appliedPayload };
+    const updatedRow = idx >= 0
+      ? { ...despesas[idx], ...appliedPayload }
+      : { ...editingDespesa, ...appliedPayload };
+    if (idx >= 0) despesas[idx] = updatedRow;
     editingDespesa = null;
     editErrorMsg = '';
     renderContent();
@@ -412,6 +599,9 @@ export async function renderDespesas(app) {
     if (usedLegacyFallback) {
       showToast(escapeHtml(ot('aiReceipt.fiscalStorageWarning', {}, locale)), 'warning', 5000);
     }
+
+    // V3-17 non-blocking auto-sync hook
+    await trySyncDespesaToLedger(updatedRow, selectedYear, locale);
   }
 
   // --- New manual expense ---
@@ -459,6 +649,11 @@ export async function renderDespesas(app) {
     editingDespesa = res.data;
     editErrorMsg = '';
     renderContent();
+
+    // V3-17 non-blocking auto-sync hook (no-op for ¥0 drafts until saved with amount)
+    if (Number(res.data.valor) > 0) {
+      await trySyncDespesaToLedger(res.data, selectedYear, locale);
+    }
   }
 
   // --- Render row fiscal badges ---

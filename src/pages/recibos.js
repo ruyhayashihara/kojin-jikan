@@ -17,6 +17,7 @@ import { getLocale, getIntlLocale, renderLangSwitcher } from '../i18n.js';
 import { ot } from '../locales/ops-i18n.js';
 import { tt } from '../locales/tax-i18n.js';
 import { calcEffectiveDeductionAmount, isValidInvoiceNumber, toFiniteNumber } from '../tax/rules-jp.js';
+import { buildSyncedJournalEntries } from '../ledger/ledger-sync.js';
 
 const BASE_PROFILE_SELECT = 'gemini_api_key, regime_declaracao, regime_por_ano, ano_fiscal_atual';
 const EXTENDED_PROFILE_SELECT = [
@@ -80,6 +81,32 @@ function isMissingColumnError(error) {
     msg.includes('schema cache') ||
     msg.includes('could not find the') ||
     details.includes('does not exist')
+  );
+}
+
+function isMissingTableError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || error.details || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('could not find the table') ||
+    (msg.includes('relation') && msg.includes('does not exist')) ||
+    msg.includes('schema cache')
+  );
+}
+
+function isLedgerLockError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === '23514' ||
+    msg.includes('locked') ||
+    msg.includes('優良な電子帳簿') ||
+    msg.includes('append-only') ||
+    msg.includes('赤黒訂正')
   );
 }
 
@@ -1296,6 +1323,13 @@ export async function renderRecibos(app) {
       usedStorageWarning = true;
     }
 
+    // V3-17 non-blocking auto-sync hook: despesa → journal_entries/lines/audit_log
+    // Strictly wrapped so V2 saves NEVER fail if V3 migration is missing or year is locked.
+    const savedDespesa = despesaInsert.data;
+    if (savedDespesa?.id) {
+      await trySyncDespesaToLedger(savedDespesa, user.id, fiscalYear, locale);
+    }
+
     // Sucesso real — libera Blob/ObjectURL e reseta wizard
     isSaving = false;
     saveErrorBanner = '';
@@ -1313,6 +1347,114 @@ export async function renderRecibos(app) {
     showToast(ot('recibos.toastSaved', { status: escapeHtml(statusLabel) }, locale), 'success', 3200);
     if (usedStorageWarning) {
       showToast(escapeHtml(ot('aiReceipt.fiscalStorageWarning', {}, locale)), 'warning', 5500);
+    }
+  }
+
+  async function trySyncDespesaToLedger(despesaRow, userId, year, locale) {
+    try {
+      const fRes = await supabase
+        .from('fiscal_year_settings')
+        .select('ano_fiscal, locked_at, excellent_electronic_books_enabled')
+        .eq('usuario_id', userId)
+        .eq('ano_fiscal', year)
+        .maybeSingle();
+
+      if (fRes.error) {
+        if (isMissingTableError(fRes.error)) return { skipped: 'migration_missing' };
+        console.warn('[recibos] V3 fiscal_year_settings check skipped:', fRes.error.message);
+        return { skipped: 'settings_error' };
+      }
+      const fiscalSettings = fRes.data || null;
+      if (fiscalSettings?.locked_at) {
+        return { skipped: 'year_locked' };
+      }
+
+      const existingRes = await supabase
+        .from('journal_entries')
+        .select('id, entry_no, source_table, source_id, status')
+        .eq('usuario_id', userId)
+        .eq('ano_fiscal', year);
+
+      if (existingRes.error) {
+        if (isMissingTableError(existingRes.error)) return { skipped: 'migration_missing' };
+        console.warn('[recibos] V3 journal_entries check skipped:', existingRes.error.message);
+        return { skipped: 'ledger_error' };
+      }
+
+      const existingEntries = existingRes.data || [];
+      const syncOut = buildSyncedJournalEntries({
+        year,
+        despesas: [{
+          ...despesaRow,
+          data_despesa: despesaRow.data_recibo || despesaRow.data_despesa,
+        }],
+        existingEntries,
+        profile: userPerfilCompleto || {},
+        fiscalSettings,
+        usuarioId: userId,
+        actorId: userId,
+      });
+
+      if (!syncOut.entries.length) {
+        return { skipped: 'no_entry_created' };
+      }
+
+      const entry = syncOut.entries[0];
+      const { id: _tmpEntryId, lines = [], ...entryPayload } = entry;
+      const insEntry = await supabase
+        .from('journal_entries')
+        .insert(entryPayload)
+        .select('id')
+        .single();
+
+      if (insEntry.error) {
+        if (isMissingTableError(insEntry.error)) return { skipped: 'migration_missing' };
+        if (String(insEntry.error.code || '') === '23505') return { skipped: 'already_synced' };
+        if (isLedgerLockError(insEntry.error)) {
+          showToast(escapeHtml(loc(
+            'Recibo salvo, mas o ano está travado no 仕訳帳 (優良な電子帳簿保存).',
+            '領収書は保存済みですが、仕訳帳がロックされているため自動記帳をスキップしました。',
+            'Receipt saved, but journal auto-sync was skipped (year locked / excellent mode).',
+            'Recibo guardado, pero se omitió la sincronización contable (año bloqueado).'
+            , locale
+          )), 'warning', 4500);
+          return { skipped: 'locked_or_excellent' };
+        }
+        console.warn('[recibos] V3 journal_entries insert skipped:', insEntry.error.message);
+        return { skipped: 'insert_error' };
+      }
+
+      const dbEntryId = insEntry.data.id;
+      const linePayloads = lines.map(({ id: _tmpLineId, entry_id: _tmpRef, ...rest }) => ({
+        ...rest,
+        entry_id: dbEntryId,
+      }));
+      if (linePayloads.length > 0) {
+        const insLines = await supabase.from('journal_lines').insert(linePayloads);
+        if (insLines.error) {
+          console.warn('[recibos] V3 journal_lines insert warning:', insLines.error.message);
+        }
+      }
+
+      if (syncOut.auditLog?.length > 0) {
+        const { id: _tmpAuditId, entry_id: _tmpAuditRef, ...auditPayload } = syncOut.auditLog[0];
+        const insAudit = await supabase.from('journal_audit_log').insert({
+          ...auditPayload,
+          entry_id: dbEntryId,
+          usuario_id: userId,
+          actor_id: userId,
+        });
+        if (insAudit.error) {
+          console.warn('[recibos] V3 journal_audit_log insert warning:', insAudit.error.message);
+        }
+      }
+
+      return { synced: true, entryId: dbEntryId };
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        console.warn('[recibos] Non-blocking V3 ledger sync failed:', err?.message || err);
+      }
+      return { skipped: 'exception' };
     }
   }
 

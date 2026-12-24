@@ -6,10 +6,14 @@ import { isUsuarioAdmin } from './licencas-service.js';
 import { clearAllLocalUserData } from './mock-data.js';
 import { bindDialogAccessibility } from './auth-utils.js';
 import { getLocale, LOCALE_META, MONTHS_FULL, formatCurrency, renderLangSwitcher, bindLangSwitcher, t } from './i18n.js';
+import { lt } from './locales/ledger-i18n.js';
 import { getLayoutVersion } from './layout-theme.js';
 
 let activeLocaleChangeHandler = null;
 let activeLayoutChangeHandler = null;
+let activeBeforeInstallHandler = null;
+let activeAppInstalledHandler = null;
+let deferredPwaPrompt = null;
 
 // Icon style depends on the selected layout version:
 //   v1 -> bare stroke SVG (flat, CSS handles 1.8 stroke)
@@ -76,11 +80,6 @@ function getNavItems() {
       tile: ['#30D158', '#248A3D']
     },
     {
-      id: 'declaracao', label: t('sidebar.nav.declaracao'), href: '#/declaracao',
-      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.4 12.3l2.5 2.5 4.7-5.2"/></svg>',
-      tile: ['#00C7BE', '#00A0AF']
-    },
-    {
       id: 'historico', label: t('sidebar.nav.historico'), href: '#/historico',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h3.7l2-5.5 4.3 11 2-5.5h5"/></svg>',
       tile: ['#FF6961', '#FF3B30']
@@ -90,6 +89,41 @@ function getNavItems() {
       isAction: true,
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.9 3.5H7.2c-.94 0-1.7.76-1.7 1.7v13.6c0 .94.76 1.7 1.7 1.7h9.6c.94 0 1.7-.76 1.7-1.7V8.1z"/><path d="M13.9 3.5v4.6h4.6"/><path d="M12 11v4.8M9.9 13.9l2.1 2.1 2.1-2.1"/></svg>',
       tile: ['#FF6482', '#FF2D55']
+    },
+  ];
+}
+
+function getAccountingNavItems() {
+  return [
+    {
+      id: 'livro-diario', label: lt('nav.ledger'), href: '#/livro-diario',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.2A2.2 2.2 0 0 1 6.7 3h11.1a1.7 1.7 0 0 1 1.7 1.7v14.6a1.7 1.7 0 0 1-1.7 1.7H6.7a2.2 2.2 0 0 1-2.2-2.2Z"/><path d="M8.5 3v18"/><path d="M11.8 8.2h4.7M11.8 11.8h4.7"/></svg>',
+      tile: ['#007AFF', '#0051B3']
+    },
+    {
+      id: 'balanco', label: lt('nav.balanceSheet'), href: '#/balanco',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v16.5"/><path d="M7 20h10"/><path d="M4.5 7.5h15"/><path d="M6.8 7.5 4.2 13a3 3 0 0 0 5.2 0Z"/><path d="M17.2 7.5 14.6 13a3 3 0 0 0 5.2 0Z"/></svg>',
+      tile: ['#34C759', '#1F9D55']
+    },
+    {
+      id: 'importar-extratos', label: lt('nav.smartImport'), href: '#/importar-extratos',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10.5"/><path d="m8.2 10.7 3.8 3.8 3.8-3.8"/><path d="M4.5 15.8v2.5a2.2 2.2 0 0 0 2.2 2.2h10.6a2.2 2.2 0 0 0 2.2-2.2v-2.5"/></svg>',
+      tile: ['#0EA5E9', '#0284C7']
+    },
+  ];
+}
+
+function getTaxFilingNavItems() {
+  return [
+    {
+      id: 'declaracao-navi', label: lt('nav.filingNavi'), href: '#/declaracao-navi',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><polygon points="15.4 8.6 13.6 13.6 8.6 15.4 10.4 10.4 15.4 8.6"/></svg>',
+      tile: ['#14B8A6', '#0F766E']
+    },
+    {
+      id: 'declaracao', label: t('sidebar.nav.declaracao'), href: '#/declaracao',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.4 12.3l2.5 2.5 4.7-5.2"/></svg>',
+      tile: ['#00C7BE', '#00A0AF']
     },
   ];
 }
@@ -134,7 +168,12 @@ const FILLED_ICONS = {
   key: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M15.6 3.1a5.3 5.3 0 0 0-5.03 6.99L3.3 17.36a1.05 1.05 0 0 0-.3.74V20c0 .55.45 1 1 1h2.5c.28 0 .5-.22.5-.5v-1.55h1.55c.28 0 .5-.22.5-.5v-1.55h1.55c.2 0 .38-.11.46-.29l.87-1.87a5.3 5.3 0 1 0 3.67-11.64Zm1.7 5.35a1.75 1.75 0 1 1-3.5 0 1.75 1.75 0 0 1 3.5 0Z"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M11.43 3.3a1.7 1.7 0 0 1 1.14 0l6.8 2.5c.6.22 1 .79 1 1.43v5.27c0 5.45-3.32 9.04-7.5 11a.98.98 0 0 1-.74 0c-4.18-1.96-7.5-5.55-7.5-11V7.23c0-.64.4-1.21 1-1.43l6.8-2.5Z"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.7 2.8a2.6 2.6 0 0 1 2.6 0c.35.2.78.28 1.18.2a2.6 2.6 0 0 1 2.54 1.05c.24.33.58.57.98.7a2.6 2.6 0 0 1 1.79 3.19 1.5 1.5 0 0 0 0 .92 2.6 2.6 0 0 1-1.79 3.19c-.4.13-.74.37-.98.7a2.6 2.6 0 0 1-2.54 1.05 2.6 2.6 0 0 0-1.18.2 2.6 2.6 0 0 1-2.6 0 2.6 2.6 0 0 0-1.18-.2 2.6 2.6 0 0 1-2.54-1.05 2.6 2.6 0 0 0-.98-.7 2.6 2.6 0 0 1-1.79-3.19 1.5 1.5 0 0 0 0-.92 2.6 2.6 0 0 1 1.79-3.19c.4-.13.74-.37.98-.7A2.6 2.6 0 0 1 9.52 3a2.6 2.6 0 0 0 1.18-.2Zm1.85 8.25a1 1 0 1 0-1.1-1.67 1 1 0 0 0 1.1 1.67Z"/></svg>',
-  'exportar-pdf': '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M7.2 3.5h6.7L19.5 8v10.8c0 .94-.76 1.7-1.7 1.7H7.2c-.94 0-1.7-.76-1.7-1.7V5.2c0-.94.76-1.7 1.7-1.7Zm6.7 1.7v3.4a.9.9 0 0 0 .9.9h3.24L13.9 5.2Zm-4.55 6.25c.28 0 .5.22.5.5v4.15c0 .28-.22.5-.5.5s-.5-.22-.5-.5v-4.15c0-.28.22-.5.5-.5Zm-1.8.9c.2.2.2.52 0 .71l-1.15 1.14 1.15 1.15c.2.2.2.51 0 .7-.2.2-.51.2-.7 0L8.3 14.6a.5.5 0 0 1 0-.7l1.55-1.56c.2-.2.51-.2.7 0Zm4.9 0c.2-.2.51-.2.7 0l1.56 1.55a.5.5 0 0 1 0 .71l-1.55 1.55c-.2.2-.51.2-.7 0-.2-.2-.2-.51 0-.7l1.14-1.15-1.15-1.15c-.2-.2-.2-.51 0-.71Z"/></svg>'
+  'exportar-pdf': '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M7.2 3.5h6.7L19.5 8v10.8c0 .94-.76 1.7-1.7 1.7H7.2c-.94 0-1.7-.76-1.7-1.7V5.2c0-.94.76-1.7 1.7-1.7Zm6.7 1.7v3.4a.9.9 0 0 0 .9.9h3.24L13.9 5.2Zm-4.55 6.25c.28 0 .5.22.5.5v4.15c0 .28-.22.5-.5.5s-.5-.22-.5-.5v-4.15c0-.28.22-.5.5-.5Zm-1.8.9c.2.2.2.52 0 .71l-1.15 1.14 1.15 1.15c.2.2.2.51 0 .7-.2.2-.51.2-.7 0L8.3 14.6a.5.5 0 0 1 0-.7l1.55-1.56c.2-.2.51-.2.7 0Zm4.9 0c.2-.2.51-.2.7 0l1.56 1.55a.5.5 0 0 1 0 .71l-1.55 1.55c-.2.2-.51.2-.7 0-.2-.2-.2-.51 0-.7l1.14-1.15-1.15-1.15c-.2-.2-.2-.51 0-.71Z"/></svg>',
+  'livro-diario': '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M6.7 3h11.1A1.7 1.7 0 0 1 19.5 4.7v14.6a1.7 1.7 0 0 1-1.7 1.7H6.7a2.2 2.2 0 0 1-2.2-2.2V5.2A2.2 2.2 0 0 1 6.7 3Zm1.8 2v14h9.2V5H8.5Zm2.5 3a.9.9 0 0 1 .9-.9h3.8a.9.9 0 0 1 0 1.8h-3.8a.9.9 0 0 1-.9-.9Zm0 3.6a.9.9 0 0 1 .9-.9h3.8a.9.9 0 0 1 0 1.8h-3.8a.9.9 0 0 1-.9-.9Z"/></svg>',
+  balanco: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2.6a1 1 0 0 1 1 1V6h6.5a1 1 0 1 1 0 2h-1.2l2.15 4.65a.9.9 0 0 1 .05.6 3.7 3.7 0 0 1-7 0 .9.9 0 0 1 .05-.6L15.7 8H13v10.8h3.8a1 1 0 1 1 0 2H7.2a1 1 0 1 1 0-2H11V8H8.3l2.15 4.65a.9.9 0 0 1 .05.6 3.7 3.7 0 0 1-7 0 .9.9 0 0 1 .05-.6L5.7 8H4.5a1 1 0 1 1 0-2H11V3.6a1 1 0 0 1 1-1Z"/></svg>',
+  'importar-extratos': '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 3a1.2 1.2 0 0 1 1.2 1.2v7.9l2.1-2.1a1.2 1.2 0 1 1 1.7 1.7l-4.15 4.15a1.2 1.2 0 0 1-1.7 0L7 11.7A1.2 1.2 0 1 1 8.7 10l2.1 2.1V4.2A1.2 1.2 0 0 1 12 3ZM4.5 15.6a1.2 1.2 0 0 1 1.2 1.2v1.6c0 .44.36.8.8.8h11c.44 0 .8-.36.8-.8v-1.6a1.2 1.2 0 1 1 2.4 0v1.6a3.2 3.2 0 0 1-3.2 3.2h-11a3.2 3.2 0 0 1-3.2-3.2v-1.6a1.2 1.2 0 0 1 1.2-1.2Z"/></svg>',
+  'declaracao-navi': '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.5A9.5 9.5 0 1 0 21.5 12 9.51 9.51 0 0 0 12 2.5Zm3.82 5.68a.9.9 0 0 1 .22.95l-2 5.2a.9.9 0 0 1-.52.52l-5.2 2a.9.9 0 0 1-1.17-1.17l2-5.2a.9.9 0 0 1 .52-.52l5.2-2a.9.9 0 0 1 .95.22Z"/></svg>',
+  declaracao: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.5A9.5 9.5 0 1 0 21.5 12 9.51 9.51 0 0 0 12 2.5Zm3.67 6.62a1.05 1.05 0 0 1 0 1.49l-3.65 4.1a1.05 1.05 0 0 1-1.55-.06l-2.2-2.7a1.05 1.05 0 1 1 1.5-1.42l1.5 1.78 2.9-3.19a1.05 1.05 0 0 1 1.5 0Z"/></svg>'
 };
 
 // Tint the filled glyph with the item's tile color so the active item keeps
@@ -179,6 +218,8 @@ export function renderSidebar(activePage) {
   document.documentElement.lang = htmlLang;
   document.title = t('pageTitle', {}, locale);
   const navList = isGestor ? getGestorNavItems() : getNavItems();
+  const accountingList = isGestor ? [] : getAccountingNavItems();
+  const taxFilingList = isGestor ? [] : getTaxFilingNavItems();
 
   // Apenas administradores autorizados visualizam o item admin-licencas
   // Administradores já possuem acesso completo e irrestrito (não necessitam de ativar chave)
@@ -249,6 +290,20 @@ export function renderSidebar(activePage) {
           ${navList.map(renderItem).join('')}
         </div>
 
+        ${accountingList.length ? `
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-section" role="group" aria-labelledby="sidebar-group-accounting">
+          <div id="sidebar-group-accounting" class="sidebar-label" style="font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); padding: 0.25rem 0.75rem 0.15rem; line-height: 1.2;">${lt('nav.groupAccounting')}</div>
+          ${accountingList.map(renderItem).join('')}
+        </div>` : ''}
+
+        ${taxFilingList.length ? `
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-section" role="group" aria-labelledby="sidebar-group-tax-filing">
+          <div id="sidebar-group-tax-filing" class="sidebar-label" style="font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); padding: 0.25rem 0.75rem 0.15rem; line-height: 1.2;">${lt('nav.groupTaxFiling')}</div>
+          ${taxFilingList.map(renderItem).join('')}
+        </div>` : ''}
+
         <div class="sidebar-divider"></div>
 
         <div class="sidebar-section">
@@ -271,6 +326,21 @@ export function renderSidebar(activePage) {
         </button>
       </div>
     </aside>
+
+    <!-- PWA install banner (shown only when browser fires beforeinstallprompt) -->
+    <div id="pwa-install-banner" role="region" aria-label="${lt('pwa.title')}" style="display: none; position: fixed; right: 16px; bottom: 16px; z-index: 450; max-width: 340px; width: calc(100% - 32px); padding: 0.9rem 1rem; border-radius: 18px; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: var(--shadow-xl); backdrop-filter: blur(22px) saturate(190%); -webkit-backdrop-filter: blur(22px) saturate(190%); color: var(--color-text); gap: 0.7rem; flex-direction: column;">
+      <div style="display: flex; align-items: center; gap: 0.7rem;">
+        <img src="/logo.png" alt="" width="36" height="36" style="border-radius: 10px; flex-shrink: 0;" />
+        <div style="min-width: 0;">
+          <div style="font-size: 0.86rem; font-weight: 600; line-height: 1.25;">${lt('pwa.title')}</div>
+          <div style="font-size: 0.76rem; color: var(--color-text-muted); line-height: 1.35; margin-top: 2px;">${lt('pwa.desc')}</div>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button type="button" id="pwa-dismiss-btn" class="btn btn-outline" style="min-height: 36px; padding: 0.3rem 0.75rem; font-size: 0.78rem; border-radius: 999px;">${lt('pwa.dismissBtn')}</button>
+        <button type="button" id="pwa-install-btn" class="btn btn-primary" style="min-height: 36px; padding: 0.3rem 0.85rem; font-size: 0.78rem; border-radius: 999px;">${lt('pwa.installBtn')}</button>
+      </div>
+    </div>
 
     <!-- Modal Global de Exportação de Mês em PDF -->
     <div id="modal-export-mes-global" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-export-title" style="display: none;">
@@ -362,6 +432,59 @@ export function bindSidebarEvents(onLocaleChange) {
   window.addEventListener('kojin:layoutchange', activeLayoutChangeHandler);
 
   bindLangSwitcher(document);
+
+  // PWA install prompt banner
+  const pwaBanner = document.getElementById('pwa-install-banner');
+  const isPwaDismissed = () => {
+    try { return localStorage.getItem('keiro_pwa_dismissed') === '1'; } catch { return false; }
+  };
+  const showPwaBannerIfReady = () => {
+    if (pwaBanner && deferredPwaPrompt && !isPwaDismissed()) {
+      pwaBanner.style.display = 'flex';
+    }
+  };
+  showPwaBannerIfReady();
+
+  if (activeBeforeInstallHandler) {
+    window.removeEventListener('beforeinstallprompt', activeBeforeInstallHandler);
+  }
+  activeBeforeInstallHandler = (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    const banner = document.getElementById('pwa-install-banner');
+    if (banner && !isPwaDismissed()) {
+      banner.style.display = 'flex';
+    }
+  };
+  window.addEventListener('beforeinstallprompt', activeBeforeInstallHandler);
+
+  if (activeAppInstalledHandler) {
+    window.removeEventListener('appinstalled', activeAppInstalledHandler);
+  }
+  activeAppInstalledHandler = () => {
+    deferredPwaPrompt = null;
+    const banner = document.getElementById('pwa-install-banner');
+    if (banner) banner.style.display = 'none';
+  };
+  window.addEventListener('appinstalled', activeAppInstalledHandler);
+
+  document.getElementById('pwa-install-btn')?.addEventListener('click', async () => {
+    if (!deferredPwaPrompt) return;
+    try {
+      await deferredPwaPrompt.prompt();
+      await deferredPwaPrompt.userChoice;
+    } catch {
+      // Ignore user cancellation errors
+    } finally {
+      deferredPwaPrompt = null;
+      if (pwaBanner) pwaBanner.style.display = 'none';
+    }
+  });
+
+  document.getElementById('pwa-dismiss-btn')?.addEventListener('click', () => {
+    try { localStorage.setItem('keiro_pwa_dismissed', '1'); } catch { /* ignore */ }
+    if (pwaBanner) pwaBanner.style.display = 'none';
+  });
 
   const sidebarEl = document.getElementById('sidebar');
   const overlayEl = document.getElementById('sidebar-overlay');
