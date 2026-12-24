@@ -821,8 +821,8 @@ a:hover {
   padding: 6px 8px 6px 12px;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(244, 249, 255, 0.62) 100%
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(244, 249, 255, 0.90) 100%
   );
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -4886,6 +4886,11 @@ a:hover {
     transform: translateX(-100%);
     transition: transform var(--transition-slow);
     width: var(--sidebar-width);
+    background: rgba(255, 255, 255, 0.94) !important;
+  }
+
+  :is([data-theme="dark"], .dark) .sidebar {
+    background: rgba(18, 24, 36, 0.92) !important;
   }
 
   .sidebar.sidebar-mobile-open {
@@ -5634,8 +5639,8 @@ body[data-role="gestor"] .mobile-topbar {
 :is([data-theme="dark"], .dark) .mobile-topbar {
   background: linear-gradient(
     180deg,
-    rgba(24, 31, 44, 0.74) 0%,
-    rgba(14, 18, 26, 0.68) 100%
+    rgba(24, 31, 44, 0.94) 0%,
+    rgba(14, 18, 26, 0.90) 100%
   );
   box-shadow:
     inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
