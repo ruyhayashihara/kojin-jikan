@@ -26,7 +26,14 @@ import {
 export { getTransitionalCreditRate, isValidInvoiceNumber };
 
 const GEMINI_API_KEY = import.meta.env?.VITE_GEMINI_API_KEY;
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_MODELS = [
+    'gemini-3.8-flash',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+];
+const RETRYABLE_STATUS = new Set([429, 500, 503, 504]);
+const FALLBACK_STATUS = new Set([404, 429, 500, 503, 504]);
 
 const PROMPT_LANGUAGE_NAMES = {
     pt: 'Portuguese',
@@ -776,20 +783,49 @@ export async function processReceiptWithAI(imageInput, userApiKey = null, userPr
     base64 = '';
     mimeType = '';
 
-    const response = await fetch(GEMINI_URL, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKeyToUse,
-        },
-        body: bodyJson,
-    });
+    let response = null;
+    let lastErrorStatus = 0;
+    let lastErrorText = '';
+    let usedModel = GEMINI_MODELS[0];
 
-    if (!response.ok) {
-        const errorText = await response.text();
-        console.error('[ai-receipt] Gemini API error:', errorText);
-        throw new Error(ot('aiReceipt.errApi', { status: response.status, detail: errorText }, locale));
+    for (let m = 0; m < GEMINI_MODELS.length; m++) {
+        const model = GEMINI_MODELS[m];
+        const url = `${GEMINI_API_BASE}/${model}:generateContent`;
+        const maxAttempts = m === 0 ? 2 : 1;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            usedModel = model;
+            console.log(`[ai-receipt] Calling ${model} (attempt ${attempt}/${maxAttempts})...`);
+            response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': apiKeyToUse,
+                },
+                body: bodyJson,
+            });
+
+            if (response.ok) break;
+
+            lastErrorStatus = response.status;
+            lastErrorText = await response.text();
+            console.warn(`[ai-receipt] ${model} failed (${lastErrorStatus}):`, lastErrorText);
+
+            if (!FALLBACK_STATUS.has(lastErrorStatus)) {
+                throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus, detail: lastErrorText }, locale));
+            }
+            if (attempt < maxAttempts && RETRYABLE_STATUS.has(lastErrorStatus)) {
+                await new Promise(r => setTimeout(r, 1200));
+            }
+        }
+        if (response && response.ok) break;
     }
+
+    if (!response || !response.ok) {
+        console.error('[ai-receipt] All Gemini models failed:', lastErrorStatus, lastErrorText);
+        throw new Error(ot('aiReceipt.errApi', { status: lastErrorStatus, detail: lastErrorText }, locale));
+    }
+    console.log(`[ai-receipt] Success with model: ${usedModel}`);
 
     const result = await response.json();
     const text = extractTextFromGemini(result);
