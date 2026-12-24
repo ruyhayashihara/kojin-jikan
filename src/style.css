@@ -3466,17 +3466,25 @@ a:hover {
   padding: var(--space-5);
 }
 
+.filter-panel {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .filter-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
   align-items: end;
+  min-width: 0;
 }
 
 .filter-item {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .filter-item label {
@@ -3489,6 +3497,10 @@ a:hover {
 
 .filter-item select,
 .filter-item input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   font-family: var(--font-family);
   font-size: var(--font-size-sm);
@@ -3517,11 +3529,15 @@ a:hover {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
 }
 
 .filter-range input {
-  width: 100%;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
+  max-width: 100%;
 }
 
 .filter-range-sep {
@@ -3532,12 +3548,17 @@ a:hover {
 /* --- Despesas Table --- */
 .despesas-table-card {
   padding: 0;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   margin-bottom: var(--space-6);
 }
 
 .despesas-table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .despesas-table {
@@ -3704,13 +3725,17 @@ a:hover {
 /* --- Despesas Summary Panel --- */
 .despesas-summary {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-6);
   margin-bottom: var(--space-8);
+  min-width: 0;
 }
 
 .summary-panel {
   padding: var(--space-6);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .summary-stat {
@@ -3935,13 +3960,13 @@ a:hover {
 /* --- Despesas Responsive --- */
 @media (max-width: 1024px) {
   .despesas-summary {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 768px) {
   .filter-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .page-header-row {
@@ -3966,9 +3991,26 @@ a:hover {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .filter-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .filter-range {
+    flex-wrap: wrap;
+  }
+
+  .filter-range input {
+    flex: 1 1 120px;
+    width: auto;
+  }
+
+  .despesas-page-summary,
+  .page-container,
+  .page-wide {
+    min-width: 0;
+    max-width: 100%;
   }
 }
 
@@ -8022,9 +8064,11 @@ html[data-layout='v5'] .quick-btn-rose {
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.4;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .fiscal-badge-success {

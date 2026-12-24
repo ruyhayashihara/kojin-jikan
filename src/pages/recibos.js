@@ -98,6 +98,68 @@ function formatBytes(bytes) {
   return `${(b / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function getComplianceStatusLabel(status, locale) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'compliant') return loc('Conforme (適格請求書)', '適格請求書準拠', 'Compliant (qualified invoice)', 'Conforme (factura calificada)', locale);
+  if (s === 'simplified_compliant') return loc('Fatura simplificada válida', '適格簡易請求書準拠', 'Simplified invoice compliant', 'Factura simplificada válida', locale);
+  if (s === 'non_compliant') return loc('Não conforme (sem fatura qualificada)', 'インボイス要件未充足', 'Non-compliant (no qualified invoice)', 'No conforme (sin factura calificada)', locale);
+  if (s === 'not_required_exception') return loc('Exceção legal (dispensa fatura)', '帳簿のみ保存特例', 'Book-only legal exception', 'Excepción legal (solo libros)', locale);
+  if (s === 'not_applicable') return loc('Não aplicável', '対象外', 'Not applicable', 'No aplicable', locale);
+  return ot('aiReceipt.fiscalDocUnknown', {}, locale);
+}
+
+function getSpecialRegimeLabel(regime, locale) {
+  const r = String(regime || '').toLowerCase();
+  if (r === 'under_100k_expense') return loc('Despesa imediata (< ¥100.000)', '消耗品費（10万円未満・全額経費）', 'Immediate expense (< ¥100,000)', 'Gasto inmediato (< ¥100.000)', locale);
+  if (r === 'lump_sum_3yr_under_200k') return loc('Amortização em 3 anos (< ¥200.000)', '一括償却資産（3年均等）', '3-yr lump-sum (< ¥200,000)', 'Amortización 3 años (< ¥200.000)', locale);
+  if (r === 'sme_instant_under_300k_pre_apr2026') return loc('Ativo de pequeno valor (< ¥300.000, até mar/2026)', '少額減価償却資産（30万円未満・〜2026/03）', 'Small asset instant (< ¥300,000 pre-Apr 2026)', 'Activo pequeño (< ¥300.000 pre-abr 2026)', locale);
+  if (r === 'sme_instant_under_400k') return loc('Ativo de pequeno valor (< ¥400.000, FY2026)', '少額減価償却資産（40万円未満・FY2026）', 'Small asset instant (< ¥400,000 FY2026)', 'Activo pequeño (< ¥400.000 FY2026)', locale);
+  if (r === 'repair_under_200k') return loc('Reparo imediato (< ¥200.000)', '修繕費（20万円未満）', 'Repair expense (< ¥200,000)', 'Reparación (< ¥200.000)', locale);
+  if (r === 'repair_under_600k') return loc('Reparo provável (< ¥600.000)', '修繕費（60万円未満基準）', 'Likely repair (< ¥600,000)', 'Reparación probable (< ¥600.000)', locale);
+  if (r === 'meal_exclusion_under_10k') return loc('Exclusão de refeição (≤ ¥10.000/pessoa, PJ)', '飲食費1万円以下除外（法人）', 'Meal exclusion (≤ ¥10,000/person, corp)', 'Exclusión comida (≤ ¥10.000/persona, PJ)', locale);
+  return regime;
+}
+
+function formatRiskFlag(rawFlag, locale) {
+  const f = String(rawFlag || '').trim();
+  const upper = f.toUpperCase();
+  if (!f) return '';
+  if (upper.includes('ALCOHOL')) return loc('Bebida alcoólica: confirme se foi consumo pessoal ou despesa com cliente/parceiro.', '酒類が含まれています：私用か接待等の業務利用か確認してください。', 'Contains alcohol: confirm whether personal or client/business related.', 'Contiene alcohol: confirme si fue personal o de negocio.', locale);
+  if (upper === 'SCANNER_PRESERVATION_LATE_UPLOAD' || upper === 'UPLOAD_EXCEEDS_7_BUSINESS_DAYS') return loc('Prazo de ~7 dias úteis para digitalização (電帳法) pode ter sido excedido.', 'スキャナ保存の目安（約7営業日）を超えている可能性があります。', 'Scanner upload may exceed the ~7 business-day guideline.', 'La digitalización puede exceder el plazo de ~7 días hábiles.', locale);
+  if (upper === 'IMAGE_BELOW_200DPI_A4') return loc('Imagem abaixo de 200 dpi A4 (2338×1654 px) — guarde o comprovante original.', '画像解像度がA4 200dpi（2338×1654px）未満です。原本の保管を推奨します。', 'Image is below A4 200 dpi (2338×1654 px) — keep the original receipt.', 'Imagen inferior a A4 200 dpi (2338×1654 px): conserve el original.', locale);
+  if (upper === 'INVALID_INVOICE_FORMAT') return loc('Número T+13 dígitos com formato inválido.', '登録番号（T+13桁）の形式が正しくありません。', 'Invalid T+13 invoice registration format.', 'Formato inválido del número T+13.', locale);
+  if (upper === 'MISSING_INVOICE_NUMBER') return loc('Número de registro T+13 ausente no recibo.', 'インボイス登録番号（T+13桁）が見つかりません。', 'T+13 invoice registration number is missing.', 'Falta el número de registro T+13.', locale);
+  if (upper === 'DISALLOWED_DOCUMENT_FOR_INVOICE_CREDIT') return loc('Extrato mensal de cartão ou vale interno não dá direito a crédito de imposto.', 'カード利用明細・出金伝票は仕入税額控除の対象外です。', 'Card monthly statement or internal slip is not eligible for input tax credit.', 'El extracto mensual o vale interno no otorga crédito fiscal.', locale);
+  if (upper === 'TAX_AMOUNT_ESTIMATED') return loc('Imposto de consumo estimado automaticamente — confira o valor no recibo.', '消費税額を自動推定しました。レシート記載額をご確認ください。', 'Consumption tax amount was estimated — please verify against the receipt.', 'Impuesto de consumo estimado — verifique en el recibo.', locale);
+  if (upper === 'SMALL_AMOUNT_EXCEPTION_NOT_ELIGIBLE') return loc('Exceção de pequeno valor (< ¥10.000) não aplicável a este perfil/data.', '少額特例（1万円未満）の対象外です。', 'Small-amount exception (< ¥10,000) is not eligible for this profile/date.', 'La excepción de pequeño valor (< ¥10.000) no aplica.', locale);
+  if (upper === 'ASSET_100K_TO_200K_LUMP_SUM_3YR') return loc('Item entre ¥100.000 e ¥199.999: elegível para amortização em 3 anos (一括償却資産).', '10万円以上20万円未満：一括償却資産（3年均等）の対象です。', 'Item ¥100k–¥199k: eligible for 3-year lump-sum depreciation.', 'Artículo ¥100k–¥199k: elegible para amortización en 3 años.', locale);
+  if (upper.startsWith('SMALL_DEPRECIABLE_ASSET_UNDER_')) return loc('Ativo de pequeno valor: dedutível imediatamente (Declaração Azul), mas sujeito a 償却資産税.', '少額減価償却資産の特例：即時償却可ですが償却資産税の対象です。', 'Small depreciable asset: instant write-off eligible (Blue), taxable under municipal asset tax.', 'Activo pequeño: deducible al instante (Azul), sujeto a impuesto municipal.', locale);
+  if (upper === 'SME_INSTANT_INELIGIBLE') return loc('Regra especial de ativo pequeno não elegível (exige Declaração Azul e limite de funcionários).', '少額特例の対象外（青色申告・従業員上限を満たしていません）。', 'Small-asset instant rule not eligible (requires Blue Return and employee limit).', 'Regla especial de activo pequeño no elegible.', locale);
+  if (upper === 'DEPRECIABLE_ASSET_NORMAL') return loc('Ativo sujeito à depreciação normal (固定資産 / 減価償却費).', '通常の減価償却（固定資産）として計上が必要です。', 'Requires standard fixed-asset depreciation.', 'Requiere depreciación normal de activo fijo.', locale);
+  if (upper === 'CHECK_STAMP_DUTY_EXEMPTION') return loc('Compra ≥ ¥50.000 no cartão: verifique se consta "クレジットカード利用" (isenção de selo).', '5万円以上のカード決済：収入印紙非課税のため「クレジットカード利用」の記載を確認してください。', 'Card purchase ≥ ¥50,000: check for "クレジットカード利用" (stamp duty exemption).', 'Compra ≥ ¥50.000 con tarjeta: verifique "クレジットカード利用" (exención de timbre).', locale);
+  if (upper === 'IC_CHARGE_NOT_EXPENSE') return loc('Recarga de cartão IC (Suica/PASMO) não é despesa até ser efetivamente usada.', 'ICカードチャージは利用時まで経費計上できません。', 'IC card charge is not deductible until actually spent on transit.', 'La recarga de tarjeta IC no es deducible hasta su uso.', locale);
+  if (upper === 'PRIVATE_EXPENSE_WARNING') return loc('Item geralmente considerado pessoal — confirme relação direta com o negócio.', '私用とみなされやすい項目です。業務との関連を確認してください。', 'Often treated as personal — confirm direct business purpose.', 'Suele considerarse personal — confirme relación con el negocio.', locale);
+  if (upper === 'PERSONAL_DEDUCTION_NOT_EXPENSE') return loc('Não é despesa comercial — verifique lançamento como dedução pessoal (所得控除).', '事業経費ではなく、所得控除（社会保険料・医療費等）として申告してください。', 'Not a business expense — claim under personal income deductions instead.', 'No es gasto comercial — verifique deducción personal.', locale);
+  if (upper === 'NON_DEDUCTIBLE_TAX' || upper === 'NON_DEDUCTIBLE_PENALTY') return loc('Imposto ou multa estritamente não dedutível (所得税法 Art. 45).', '所得税・住民税・罰金等は必要経費になりません（所得税法45条）。', 'Strictly non-deductible tax or penalty (Income Tax Act Art. 45).', 'Impuesto o multa estrictamente no deducible.', locale);
+  if (upper === 'SINGLE_ROUNDING_PER_RATE_ISSUE') return loc('Atenção: o arredondamento do imposto deve ocorrer apenas uma vez por alíquota na fatura.', '消費税の端数処理は税率ごとに1回のみ認められます。', 'Tax rounding is only allowed once per tax rate per invoice.', 'El redondeo del impuesto solo se permite una vez por tasa.', locale);
+  if (upper === 'POSSIBLE_PERSONAL_EXPENSE' || upper === 'POTENTIAL_PRIVATE_EXPENSE') return loc('Possível despesa pessoal — confirme se houve uso profissional.', '私的費用の可能性があります。業務利用か確認してください。', 'Possible personal expense — confirm business use.', 'Posible gasto personal — confirme uso profesional.', locale);
+  // Fallback amigável para qualquer código UPPER_SNAKE_CASE vindo do LLM
+  if (/^[A-Z0-9_]{6,}$/.test(f)) {
+    const nice = f.replace(/_/g, ' ').toLowerCase();
+    return nice.charAt(0).toUpperCase() + nice.slice(1);
+  }
+  return f;
+}
+
+function formatRiskFlagsList(flags, locale) {
+  const out = [];
+  for (const raw of (flags || [])) {
+    const label = formatRiskFlag(raw, locale);
+    if (label && !out.includes(label)) out.push(label);
+  }
+  return out;
+}
+
 function getDocumentTypeLabel(docType, locale) {
   const key = DOC_TYPE_KEYS[docType] || DOC_TYPE_KEYS.unknown;
   return ot(key, {}, locale);
@@ -509,7 +571,7 @@ export async function renderRecibos(app) {
       <div class="fiscal-panel" style="margin-top: var(--space-4);">
         <div class="fiscal-panel-row">
           <span class="fiscal-badge fiscal-badge-info">${escapeHtml(ot('aiReceipt.fiscalDocument', {}, locale))}: ${escapeHtml(docTypeLabel)}</span>
-          <span class="fiscal-badge fiscal-badge-neutral">${escapeHtml(fiscal.invoiceComplianceStatus || ot('aiReceipt.fiscalDocUnknown', {}, locale))}</span>
+          <span class="fiscal-badge fiscal-badge-neutral">${escapeHtml(getComplianceStatusLabel(fiscal.invoiceComplianceStatus, locale))}</span>
           ${renderInvoiceFormatBadge(aiResult.invoiceFormatValid, locale)}
         </div>
 
@@ -543,7 +605,7 @@ export async function renderRecibos(app) {
 
         ${specialRegime ? `
           <div class="fiscal-panel-row">
-            <span class="fiscal-badge fiscal-badge-info">${escapeHtml(ot('aiReceipt.fiscalSpecialRegime', {}, locale))}: ${escapeHtml(specialRegime)}</span>
+            <span class="fiscal-badge fiscal-badge-info">${escapeHtml(ot('aiReceipt.fiscalSpecialRegime', {}, locale))}: ${escapeHtml(getSpecialRegimeLabel(specialRegime, locale))}</span>
           </div>
         ` : ''}
 
@@ -684,7 +746,7 @@ export async function renderRecibos(app) {
     if (!aiResult || !draft) return `<div class="wizard-content"><p>${ot('recibos.processing', {}, locale)}</p></div>`;
     const conf = getConfiancaColor(aiResult.confianca, locale);
     const pct = Math.round(aiResult.confianca * 100);
-    const riskFlags = aiResult.riskFlags || [];
+    const riskFlags = formatRiskFlagsList(aiResult.riskFlags, locale);
     const followUpQuestions = aiResult.followUpQuestions || [];
 
     return `
@@ -777,7 +839,7 @@ export async function renderRecibos(app) {
     const effectiveDeductible = getDraftEffectiveDeductible();
     const isNonDeductible = draft.deductibleStatus === 'non_deductible';
     const followUpQuestions = aiResult.followUpQuestions || [];
-    const riskFlags = aiResult.riskFlags || [];
+    const riskFlags = formatRiskFlagsList(aiResult.riskFlags, locale);
 
     return `
       <div class="wizard-content">
