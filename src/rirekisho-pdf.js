@@ -3,8 +3,12 @@
  * 2 Páginas A4 rigorosamente calibradas de acordo com as especificações oficiais
  */
 import { escapeHtml } from './security.js';
+import { getLocale, LOCALE_META } from './i18n.js';
+import { gt } from './locales/gestor-i18n.js';
 
 export function gerarHTMLRirekisho(dados) {
+  const locale = getLocale();
+  const htmlLang = LOCALE_META[locale]?.htmlLang || 'ja';
   const maxLinhasPagina1 = 15;
   const maxLinhasPagina2Topo = 7;
   const maxLinhasPagina2Licencas = 7;
@@ -70,10 +74,10 @@ export function gerarHTMLRirekisho(dados) {
 
   return `
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="${htmlLang}">
 <head>
   <meta charset="UTF-8">
-  <title>履歴書 (JIS規格) - ${escapeHtml(dados.nomeKanji || dados.nomeAlfabeto || 'Trabalhador')}</title>
+  <title>${escapeHtml(gt('rirekishoPdf.pageTitle', { name: dados.nomeKanji || dados.nomeAlfabeto || gt('rirekishoPdf.defaultWorker', {}, locale) }, locale))}</title>
   <style>
     * {
       box-sizing: border-box;
@@ -343,22 +347,22 @@ export function gerarHTMLRirekisho(dados) {
     <div style="display: flex; align-items: center; gap: 10px;">
       <span style="font-size: 18px;">📄</span>
       <div>
-        <strong>履歴書 (Currículo Japonês Oficial - JIS Padrão A4)</strong>
+        <strong>${escapeHtml(gt('rirekishoPdf.toolbarTitle', {}, locale))}</strong>
         <div style="font-size: 11px; color: #94a3b8;">
-          ${escapeHtml(dados.nomeKanji || dados.nomeAlfabeto)} ｜ ${escapeHtml(dados.tipoVisto || '')} ｜ 2 Páginas
+          ${escapeHtml(dados.nomeKanji || dados.nomeAlfabeto)}${dados.tipoVisto ? ` ｜ ${escapeHtml(dados.tipoVisto)}` : ''} ｜ ${escapeHtml(gt('rirekishoPdf.twoPages', {}, locale))}
         </div>
       </div>
     </div>
     <div style="display: flex; gap: 10px;">
       <button class="no-print-btn" onclick="window.print();">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Salvar como PDF / Imprimir (A4)
+        ${escapeHtml(gt('rirekishoPdf.printBtn', {}, locale))}
       </button>
-      <button class="no-print-btn-secondary" onclick="window.close();">✕ Fechar</button>
+      <button class="no-print-btn-secondary" onclick="window.close();">${escapeHtml(gt('rirekishoPdf.closeBtn', {}, locale))}</button>
     </div>
   </div>
 
-  <div class="sheet-container">
+  <div class="sheet-container" lang="ja">
 
     <!-- ======================================================== -->
     <!-- PÁGINA 1: DADOS PESSOAIS + HISTÓRICO ESCOLAR & PROFISSIONAL -->
@@ -385,7 +389,7 @@ export function gerarHTMLRirekisho(dados) {
             <td colspan="3" style="border-left: none; font-size: 8.5pt;">${escapeHtml(dados.furigana)}</td>
             <td rowspan="4" class="photo-cell" style="vertical-align: middle;">
               ${dados.fotoUrl ? `
-                <img src="${escapeHtml(dados.fotoUrl)}" alt="Foto" class="photo-img" />
+                <img src="${escapeHtml(dados.fotoUrl)}" alt="${escapeHtml(gt('rirekishoPdf.photoAlt', {}, locale))}" class="photo-img" />
               ` : `
                 <div class="photo-placeholder">
                   写真をはる位置<br>
@@ -604,7 +608,7 @@ export function imprimirRirekisho(dados, targetWin = null) {
   }
 
   if (!win) {
-    alert('O navegador bloqueou a abertura da janela de impressão. Por favor, permita pop-ups para este site.');
+    alert(gt('rirekishoPdf.popupBlocked', {}, getLocale()));
     return;
   }
 

@@ -1,12 +1,6 @@
 import { supabase } from './supabaseClient.js';
-
-const MESES_NOME = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-];
-
-const DIAS_SEMANA_JP = ['日', '月', '火', '水', '木', '金', '土'];
-const DIAS_SEMANA_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+import { getLocale, getIntlLocale, LOCALE_META, MONTHS_FULL } from './i18n.js';
+import { gt, getPdfWeekdays } from './locales/gestor-i18n.js';
 
 function timeToDecimal(timeStr) {
   if (!timeStr) return 0;
@@ -70,11 +64,17 @@ function calcHorasNoturnas(entrada, saida, intervaloMinutos = 0) {
  * Exporta folha de ponto e resumo mensal em formato PDF profissional
  */
 export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, registros = null, descontos = null, valorHora = null, targetWindow = null }) {
+  const locale = getLocale();
+  const intlLocale = getIntlLocale(locale);
+  const htmlLang = LOCALE_META[locale]?.htmlLang || 'pt-BR';
+  const MESES_NOME = MONTHS_FULL[locale] || MONTHS_FULL.pt;
+  const WEEKDAYS_SHORT = getPdfWeekdays(locale);
+
   let finalUserId = userId;
   if (!finalUserId) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      alert('Você precisa estar autenticado para exportar.');
+      alert(gt('pdfExport.authRequired', {}, locale));
       return;
     }
     finalUserId = user.id;
@@ -232,8 +232,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     rowsData.push({
       dia: d,
       dow,
-      dowJp: DIAS_SEMANA_JP[dow],
-      dowPt: DIAS_SEMANA_PT[dow],
+      dowLabel: WEEKDAYS_SHORT[dow],
       isWeekend: dow === 0 || dow === 6,
       isSunday: dow === 0,
       isSaturday: dow === 6,
@@ -258,9 +257,12 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
       valorFinal = d.valor || 0;
     }
     totalDescontos += valorFinal;
+    const tipoLabel = d.tipo === 'Por dia trabalhado'
+      ? gt('pdfExport.discountTypePerDay', {}, locale)
+      : gt('pdfExport.discountTypeFixed', {}, locale);
     return {
-      descricao: d.descricao || 'Desconto',
-      tipo: d.tipo,
+      descricao: d.descricao || gt('pdfExport.discountFallback', {}, locale),
+      tipo: tipoLabel,
       valor: valorFinal
     };
   });
@@ -269,10 +271,13 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
   const adicionalExtraYen = Math.round(totalHorasExtrasMes * taxaPadrao * 0.25);
   const adicionalNoturnoYen = Math.round(totalHorasNoturnasMes * taxaPadrao * 0.25);
 
-  const nomeUsuario = finalPerfil.nome || 'Prestador de Serviços';
-  const myNumber = finalPerfil.my_number ? `My Number: ***-****-${finalPerfil.my_number.slice(-4)}` : '';
-  const numInvoice = finalPerfil.numero_invoice ? `Invoice (T): ${finalPerfil.numero_invoice}` : '';
-  const dataHoje = new Date().toLocaleDateString('pt-BR');
+  const nomeUsuario = finalPerfil.nome || gt('pdfExport.defaultWorkerName', {}, locale);
+  const myNumberLabel = locale === 'jp' ? 'マイナンバー' : 'My Number';
+  const invoiceLabel = locale === 'jp' ? 'インボイス登録番号' : 'Invoice (T)';
+  const myNumber = finalPerfil.my_number ? `${myNumberLabel}: ***-****-${finalPerfil.my_number.slice(-4)}` : '';
+  const numInvoice = finalPerfil.numero_invoice ? `${invoiceLabel}: ${finalPerfil.numero_invoice}` : '';
+  const dataHoje = new Date().toLocaleDateString(intlLocale);
+  const periodFormatted = locale === 'jp' ? `${ano}年 ${mes}月` : `${MESES_NOME[mes - 1]} ${ano}`;
 
   // 7. Montagem do HTML para impressão / PDF
   const rowsHtml = rowsData.map(r => {
@@ -283,7 +288,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
     return `
       <tr class="${r.total > 0 ? 'row-worked' : 'row-empty'} ${dayClass}">
-        <td class="col-center" style="font-weight: 600; color: ${dayColor};">${r.dia} (${r.dowJp})</td>
+        <td class="col-center" style="font-weight: 600; color: ${dayColor};">${r.dia} (${escapeHtml(r.dowLabel)})</td>
         <td class="col-center">${r.entrada}</td>
         <td class="col-center">${r.saida}</td>
         <td class="col-center">${r.intervalo}</td>
@@ -298,25 +303,25 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
   const descontosHtml = descontosDetalhados.length > 0 ? `
     <div class="section-block">
-      <div class="section-title">控除明細 (Descontos do Mês)</div>
+      <div class="section-title">${escapeHtml(gt('pdfExport.discountsTitle', {}, locale))}</div>
       <table class="data-table">
         <thead>
           <tr>
-            <th>Descrição (項目)</th>
-            <th class="col-center">Tipo</th>
-            <th class="col-right">Valor (控除額)</th>
+            <th>${escapeHtml(gt('pdfExport.discountsDesc', {}, locale))}</th>
+            <th class="col-center">${escapeHtml(gt('pdfExport.discountsType', {}, locale))}</th>
+            <th class="col-right">${escapeHtml(gt('pdfExport.discountsValue', {}, locale))}</th>
           </tr>
         </thead>
         <tbody>
           ${descontosDetalhados.map(d => `
             <tr>
               <td>${escapeHtml(d.descricao)}</td>
-              <td class="col-center">${d.tipo}</td>
+              <td class="col-center">${escapeHtml(d.tipo)}</td>
               <td class="col-right" style="color: #b91c1c; font-weight: 600;">-¥${Math.round(d.valor).toLocaleString('ja-JP')}</td>
             </tr>
           `).join('')}
           <tr class="total-row">
-            <td colspan="2"><strong>Total de Descontos (控除額合計)</strong></td>
+            <td colspan="2"><strong>${escapeHtml(gt('pdfExport.discountsTotal', {}, locale))}</strong></td>
             <td class="col-right" style="color: #b91c1c;"><strong>-¥${Math.round(totalDescontos).toLocaleString('ja-JP')}</strong></td>
           </tr>
         </tbody>
@@ -325,10 +330,10 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
   ` : '';
 
   const html = `<!DOCTYPE html>
-<html lang="ja">
+<html lang="${htmlLang}">
 <head>
   <meta charset="utf-8">
-  <title>勤務実績表_${ano}_${String(mes).padStart(2, '0')}_${nomeUsuario}</title>
+  <title>${escapeHtml(gt('pdfExport.docFilePrefix', {}, locale))}_${ano}_${String(mes).padStart(2, '0')}_${escapeHtml(nomeUsuario)}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -580,14 +585,14 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
   <div class="no-print">
     <div style="font-size: 13px;">
-      📄 <strong>Folha de Ponto / 勤務実績表:</strong> ${MESES_NOME[mes - 1]} ${ano} — ${escapeHtml(nomeUsuario)}
+      📄 <strong>${escapeHtml(gt('pdfExport.toolbarLabel', {}, locale))}</strong> ${escapeHtml(periodFormatted)} — ${escapeHtml(nomeUsuario)}
     </div>
     <div style="display: flex; gap: 8px;">
       <button class="no-print-btn" onclick="window.print();">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Salvar como PDF / Imprimir
+        ${escapeHtml(gt('pdfExport.printBtn', {}, locale))}
       </button>
-      <button class="no-print-btn-secondary" onclick="window.close();">✕ Fechar</button>
+      <button class="no-print-btn-secondary" onclick="window.close();">${escapeHtml(gt('pdfExport.closeBtn', {}, locale))}</button>
     </div>
   </div>
 
@@ -595,50 +600,50 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     <table class="header-table">
       <tr>
         <td>
-          <div class="doc-title">勤務実績表 (出勤簿)</div>
-          <div class="doc-subtitle">Relatório Mensal de Horas Trabalhadas & Pagamento — マイ個人</div>
+          <div class="doc-title">${escapeHtml(gt('pdfExport.docTitle', {}, locale))}</div>
+          <div class="doc-subtitle">${escapeHtml(gt('pdfExport.docSubtitle', {}, locale))}</div>
         </td>
         <td class="meta-box">
-          <div><strong>対象期間 (Período):</strong> ${ano}年 ${mes}月 (${MESES_NOME[mes - 1]})</div>
-          <div><strong>氏名 (Nome):</strong> ${escapeHtml(nomeUsuario)}</div>
-          ${finalPerfil.codigo_trabalhador ? `<div><strong>ID (従業員番号):</strong> ${escapeHtml(finalPerfil.codigo_trabalhador)}</div>` : ''}
-          ${taxaPadrao > 0 ? `<div><strong>基準時給 (Taxa Base):</strong> ¥${taxaPadrao.toLocaleString('ja-JP')}/h</div>` : ''}
+          <div><strong>${escapeHtml(gt('pdfExport.periodLabel', {}, locale))}</strong> ${escapeHtml(periodFormatted)}</div>
+          <div><strong>${escapeHtml(gt('pdfExport.nameLabel', {}, locale))}</strong> ${escapeHtml(nomeUsuario)}</div>
+          ${finalPerfil.codigo_trabalhador ? `<div><strong>${escapeHtml(gt('pdfExport.idLabel', {}, locale))}</strong> ${escapeHtml(finalPerfil.codigo_trabalhador)}</div>` : ''}
+          ${taxaPadrao > 0 ? `<div><strong>${escapeHtml(gt('pdfExport.rateLabel', {}, locale))}</strong> ¥${taxaPadrao.toLocaleString('ja-JP')}${escapeHtml(gt('pdfExport.rateUnit', {}, locale))}</div>` : ''}
           ${numInvoice ? `<div>${escapeHtml(numInvoice)}</div>` : ''}
           ${myNumber ? `<div>${escapeHtml(myNumber)}</div>` : ''}
-          <div style="font-size: 7.5pt; color: #94a3b8; margin-top: 2px;">発行日 (Emissão): ${dataHoje}</div>
+          <div style="font-size: 7.5pt; color: #94a3b8; margin-top: 2px;">${escapeHtml(gt('pdfExport.issuedLabel', {}, locale))} ${escapeHtml(dataHoje)}</div>
         </td>
       </tr>
     </table>
 
     <div class="law-badge">
-      <span>⚖️ <strong>労働基準法準拠:</strong> 法定労働時間 8h/日 (残業手当 +25%) ｜ 深夜労働時間帯 22:00〜05:00 (深夜割増 +25%)</span>
-      <span>${diasTrabalhados} 日出勤 (Dias Trabalhados)</span>
+      <span>⚖️ ${gt('pdfExport.lawBadge', {}, locale)}</span>
+      <span>${escapeHtml(gt('pdfExport.daysWorkedBadge', { days: diasTrabalhados }, locale))}</span>
     </div>
 
     <!-- Cards de Resumo -->
     <div class="summary-grid">
       <div class="summary-card">
-        <div class="sc-label">総実働時間 (Total Horas)</div>
+        <div class="sc-label">${escapeHtml(gt('pdfExport.summaryTotalHours', {}, locale))}</div>
         <div class="sc-val">${formatHours(totalHorasMes)}</div>
-        <div class="sc-sub">${decimalToHHMM(totalHorasMes)} / ${diasTrabalhados} dias</div>
+        <div class="sc-sub">${escapeHtml(gt('pdfExport.summaryDaysSub', { hhmm: decimalToHHMM(totalHorasMes), days: diasTrabalhados }, locale))}</div>
       </div>
       <div class="summary-card">
-        <div class="sc-label">割増時間 (Extras & Noturno)</div>
+        <div class="sc-label">${escapeHtml(gt('pdfExport.summaryPremiumHours', {}, locale))}</div>
         <div class="sc-val" style="font-size: 11pt;">
-          <span style="color:#b45309;">${formatHours(totalHorasExtrasMes)} Ex</span> /
-          <span style="color:#6d28d9;">${formatHours(totalHorasNoturnasMes)} Not</span>
+          <span style="color:#b45309;">${formatHours(totalHorasExtrasMes)} ${escapeHtml(gt('pdfExport.summaryExtraShort', {}, locale))}</span> /
+          <span style="color:#6d28d9;">${formatHours(totalHorasNoturnasMes)} ${escapeHtml(gt('pdfExport.summaryNightShort', {}, locale))}</span>
         </div>
         <div class="sc-sub">+¥${(adicionalExtraYen + adicionalNoturnoYen).toLocaleString('ja-JP')} (+25%)</div>
       </div>
       <div class="summary-card highlight">
-        <div class="sc-label">総支給額 (Subtotal Bruto)</div>
+        <div class="sc-label">${escapeHtml(gt('pdfExport.summaryGrossTotal', {}, locale))}</div>
         <div class="sc-val">¥${Math.round(subtotalBrutoMes).toLocaleString('ja-JP')}</div>
-        <div class="sc-sub">Base + Adicionais Legais</div>
+        <div class="sc-sub">${escapeHtml(gt('pdfExport.summaryGrossSub', {}, locale))}</div>
       </div>
       <div class="summary-card accent">
-        <div class="sc-label">差引支給額 (Total Líquido)</div>
+        <div class="sc-label">${escapeHtml(gt('pdfExport.summaryNetTotal', {}, locale))}</div>
         <div class="sc-val accent">¥${Math.round(totalLiquido).toLocaleString('ja-JP')}</div>
-        <div class="sc-sub">Após descontos de ¥${Math.round(totalDescontos).toLocaleString('ja-JP')}</div>
+        <div class="sc-sub">${escapeHtml(gt('pdfExport.summaryNetSub', { discounts: Math.round(totalDescontos).toLocaleString('ja-JP') }, locale))}</div>
       </div>
     </div>
 
@@ -646,26 +651,26 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     <table class="data-table">
       <thead>
         <tr>
-          <th style="width: 48px;">日付 (Dia)</th>
-          <th style="width: 58px;">出勤 (Entrada)</th>
-          <th style="width: 58px;">退勤 (Saída)</th>
-          <th style="width: 45px;">休憩 (Int.)</th>
-          <th style="width: 55px;">実働 (Horas)</th>
-          <th style="width: 55px;">残業 (+25%)</th>
-          <th style="width: 55px;">深夜 (+25%)</th>
-          <th style="width: 75px;">日当 (Subtotal)</th>
-          <th>備考 (Observações)</th>
+          <th style="width: 48px;">${escapeHtml(gt('pdfExport.colDay', {}, locale))}</th>
+          <th style="width: 58px;">${escapeHtml(gt('pdfExport.colIn', {}, locale))}</th>
+          <th style="width: 58px;">${escapeHtml(gt('pdfExport.colOut', {}, locale))}</th>
+          <th style="width: 45px;">${escapeHtml(gt('pdfExport.colBreak', {}, locale))}</th>
+          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colHours', {}, locale))}</th>
+          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colExtra', {}, locale))}</th>
+          <th style="width: 55px;">${escapeHtml(gt('pdfExport.colNight', {}, locale))}</th>
+          <th style="width: 75px;">${escapeHtml(gt('pdfExport.colSubtotal', {}, locale))}</th>
+          <th>${escapeHtml(gt('pdfExport.colNotes', {}, locale))}</th>
         </tr>
       </thead>
       <tbody>
         ${rowsHtml}
         <tr class="total-row">
-          <td colspan="4" class="col-center"><strong>合計 (TOTAIS)</strong></td>
+          <td colspan="4" class="col-center"><strong>${escapeHtml(gt('pdfExport.totalsLabel', {}, locale))}</strong></td>
           <td class="col-center"><strong>${formatHours(totalHorasMes)}</strong></td>
           <td class="col-center col-extra"><strong>${formatHours(totalHorasExtrasMes)}</strong></td>
           <td class="col-center col-noturno"><strong>${formatHours(totalHorasNoturnasMes)}</strong></td>
           <td class="col-right"><strong>¥${Math.round(subtotalBrutoMes).toLocaleString('ja-JP')}</strong></td>
-          <td class="col-center" style="font-size: 7.5pt;">${diasTrabalhados} dias trabalhados</td>
+          <td class="col-center" style="font-size: 7.5pt;">${escapeHtml(gt('pdfExport.totalsDays', { days: diasTrabalhados }, locale))}</td>
         </tr>
       </tbody>
     </table>
@@ -676,12 +681,12 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     <table class="stamp-table">
       <tr>
         <td>
-          <div class="stamp-title">本人確認 (Assinatura do Prestador / Trabalhador)</div>
-          <div class="stamp-sub">署名又は捺印 (Assinatura / Carimbo)</div>
+          <div class="stamp-title">${escapeHtml(gt('pdfExport.stampWorkerTitle', {}, locale))}</div>
+          <div class="stamp-sub">${escapeHtml(gt('pdfExport.stampWorkerSub', {}, locale))}</div>
         </td>
         <td>
-          <div class="stamp-title">受領・承認印 (Aprovação / Visto da Empresa ou Cliente)</div>
-          <div class="stamp-sub">確認日: _____ 年 _____ 月 _____ 日</div>
+          <div class="stamp-title">${escapeHtml(gt('pdfExport.stampCompanyTitle', {}, locale))}</div>
+          <div class="stamp-sub">${escapeHtml(gt('pdfExport.stampCompanySub', {}, locale))}</div>
         </td>
       </tr>
     </table>

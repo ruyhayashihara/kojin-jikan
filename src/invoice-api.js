@@ -3,6 +3,10 @@
  * https://www.invoice-kohyo.nta.go.jp/
  */
 
+import { getLocale } from './i18n.js';
+import { ot } from './locales/ops-i18n.js';
+import { escapeHtml } from './security.js';
+
 const NTA_API_BASE = '/api/nta/company/invoice_name';
 
 /**
@@ -11,20 +15,21 @@ const NTA_API_BASE = '/api/nta/company/invoice_name';
  * @returns {Promise<{valid: boolean, data?: object, error?: string}>}
  */
 export async function verifyInvoiceNumber(invoiceNumber) {
+  const locale = getLocale();
   if (!invoiceNumber || !invoiceNumber.trim()) {
-    return { valid: false, error: 'Número Invoice não informado' };
+    return { valid: false, error: ot('invoice.errEmpty', {}, locale) };
   }
 
   const num = invoiceNumber.trim().replace(/^T/i, '');
   if (!/^\d{13}$/.test(num)) {
-    return { valid: false, error: 'Formato inválido. Use T + 13 dígitos (ex: T1234567890123)' };
+    return { valid: false, error: ot('invoice.errInvalidFormat', {}, locale) };
   }
 
   try {
     const res = await fetch(`${NTA_API_BASE}?id=T${num}`);
 
     if (!res.ok) {
-      return { valid: false, error: `Erro na API de verificação (${res.status})` };
+      return { valid: false, error: ot('invoice.errApiStatus', { status: res.status }, locale) };
     }
 
     const textResult = await res.text();
@@ -37,17 +42,17 @@ export async function verifyInvoiceNumber(invoiceNumber) {
           registrationNumber: `T${num}`,
           name: companyName,
           address: '',
-          status: 'Ativo',
+          status: ot('invoice.statusActive', {}, locale),
           updateDate: new Date().toISOString().split('T')[0],
           registrationDate: '',
         },
       };
     } else {
-      return { valid: false, error: 'Número não encontrado ou base indisponível' };
+      return { valid: false, error: ot('invoice.errNotFound', {}, locale) };
     }
   } catch (e) {
-    console.error("Erro consultando Invoice:", e);
-    return { valid: false, error: 'Não foi possível conectar à API de verificação. Verifique sua conexão.' };
+    console.error('Erro consultando Invoice:', e);
+    return { valid: false, error: ot('invoice.errNetwork', {}, locale) };
   }
 }
 
@@ -56,12 +61,13 @@ export async function verifyInvoiceNumber(invoiceNumber) {
  */
 export function renderInvoiceVerifyResult(result) {
   if (!result) return '';
+  const locale = getLocale();
 
   if (result.loading) {
     return `
       <div class="invoice-verify-card invoice-verify-loading">
         <div class="invoice-verify-spinner"></div>
-        <span>Verificando na base da NTA...</span>
+        <span>${ot('invoice.checking', {}, locale)}</span>
       </div>
     `;
   }
@@ -71,13 +77,13 @@ export function renderInvoiceVerifyResult(result) {
       <div class="invoice-verify-card invoice-verify-valid">
         <div class="invoice-verify-header">
           <span class="invoice-verify-icon invoice-icon-valid">✅</span>
-          <span class="invoice-verify-title">Número válido</span>
+          <span class="invoice-verify-title">${ot('invoice.validTitle', {}, locale)}</span>
         </div>
         <div class="invoice-verify-details">
-          ${result.data.name ? `<div class="invoice-detail"><span class="invoice-detail-label">Razão Social</span><span class="invoice-detail-value">${result.data.name}</span></div>` : ''}
-          ${result.data.address ? `<div class="invoice-detail"><span class="invoice-detail-label">Endereço</span><span class="invoice-detail-value">${result.data.address}</span></div>` : ''}
-          <div class="invoice-detail"><span class="invoice-detail-label">Status</span><span class="invoice-detail-value">${result.data.status}</span></div>
-          ${result.data.registrationNumber ? `<div class="invoice-detail"><span class="invoice-detail-label">Número</span><span class="invoice-detail-value">${result.data.registrationNumber}</span></div>` : ''}
+          ${result.data.name ? `<div class="invoice-detail"><span class="invoice-detail-label">${ot('invoice.companyName', {}, locale)}</span><span class="invoice-detail-value">${escapeHtml(result.data.name)}</span></div>` : ''}
+          ${result.data.address ? `<div class="invoice-detail"><span class="invoice-detail-label">${ot('invoice.address', {}, locale)}</span><span class="invoice-detail-value">${escapeHtml(result.data.address)}</span></div>` : ''}
+          <div class="invoice-detail"><span class="invoice-detail-label">${ot('invoice.statusLabel', {}, locale)}</span><span class="invoice-detail-value">${escapeHtml(result.data.status)}</span></div>
+          ${result.data.registrationNumber ? `<div class="invoice-detail"><span class="invoice-detail-label">${ot('invoice.numberLabel', {}, locale)}</span><span class="invoice-detail-value">${escapeHtml(result.data.registrationNumber)}</span></div>` : ''}
         </div>
       </div>
     `;
@@ -87,7 +93,7 @@ export function renderInvoiceVerifyResult(result) {
     <div class="invoice-verify-card invoice-verify-invalid">
       <div class="invoice-verify-header">
         <span class="invoice-verify-icon invoice-icon-invalid">❌</span>
-        <span class="invoice-verify-title">${result.error || 'Número não encontrado na base da NTA'}</span>
+        <span class="invoice-verify-title">${escapeHtml(result.error || ot('invoice.errNotFoundDefault', {}, locale))}</span>
       </div>
     </div>
   `;
@@ -99,12 +105,13 @@ export function renderInvoiceVerifyResult(result) {
  * @returns {string} HTML for the status icon
  */
 export function getInvoiceStatusIcon(despesa) {
+  const locale = getLocale();
   const num = despesa?.numero_invoice;
   if (!num) {
-    return '<span class="invoice-dot invoice-dot-gray" title="Sem número Invoice">●</span>';
+    return `<span class="invoice-dot invoice-dot-gray" title="${ot('invoice.noNumber', {}, locale)}">●</span>`;
   }
   if (despesa?.invoice_verificado) {
-    return '<span class="invoice-dot invoice-dot-green" title="Invoice verificado">●</span>';
+    return `<span class="invoice-dot invoice-dot-green" title="${ot('invoice.verified', {}, locale)}">●</span>`;
   }
-  return '<span class="invoice-dot invoice-dot-amber" title="Invoice não verificado">●</span>';
+  return `<span class="invoice-dot invoice-dot-amber" title="${ot('invoice.unverified', {}, locale)}">●</span>`;
 }

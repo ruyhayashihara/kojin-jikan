@@ -15,131 +15,53 @@ import { prepararDadosRirekisho, traduzirCargo, gerarMotivacaoPolida, traduzirCo
 import { imprimirRirekisho } from '../rirekisho-pdf.js';
 import { obterStatusPlano, isUsuarioAdmin } from '../licencas-service.js';
 import { openModalAtivacao } from '../modal-ativacao.js';
+import { getLocale, getIntlLocale, renderLangSwitcher } from '../i18n.js';
+import {
+  gt,
+  PROVINCIAS_JAPAO_DATA,
+  CATEGORIAS_LICENCAS_DATA,
+  getLocalizedProvinces,
+  getLocalizedVisas,
+  resolveVisaOptionValue,
+  formatVisaLabel,
+  getLocalizedContracts,
+  formatContractLabel,
+  getLocalizedGenders,
+  getLocalizedBankAccountTypes,
+  getLocalizedLicenseCategories,
+  formatLicenseLabel,
+  formatLicenseCategoryName
+} from '../locales/gestor-i18n.js';
 
-// Lista das 47 províncias do Japão (都道府県)
-const PROVINCIAS_JAPAO = [
-  '愛知県 (Aichi)', '静岡県 (Shizuoka)', '三重県 (Mie)', '岐阜県 (Gifu)', '群馬県 (Gunma)',
-  '神奈川県 (Kanagawa)', '埼玉県 (Saitama)', '栃木県 (Tochigi)', '大阪府 (Osaka)', '東京都 (Tokyo)',
-  '長野県 (Nagano)', '滋賀県 (Shiga)', '兵庫県 (Hyogo)', '茨城県 (Ibaraki)', '千葉県 (Chiba)',
-  '京都府 (Kyoto)', '広島県 (Hiroshima)', '福岡県 (Fukuoka)', '北海道 (Hokkaido)', '青森県 (Aomori)',
-  '岩手県 (Iwate)', '宮城県 (Miyagi)', '秋田県 (Akita)', '山形県 (Yamagata)', '福島県 (Fukushima)',
-  '新潟県 (Niigata)', '富山県 (Toyama)', '石川県 (Ishikawa)', '福井県 (Fukui)', '山梨県 (Yamanashi)',
-  '奈良県 (Nara)', '和歌山県 (Wakayama)', '鳥取県 (Tottori)', '島根県 (Shimane)', '岡山県 (Okayama)',
-  '山口県 (Yamaguchi)', '徳島県 (Tokushima)', '香川県 (Kagawa)', '愛媛県 (Ehime)', '高知県 (Kochi)',
-  '佐賀県 (Saga)', '長崎県 (Nagasaki)', '熊本県 (Kumamoto)', '大分県 (Oita)', '宮崎県 (Miyazaki)',
-  '鹿児島県 (Kagoshima)', '沖縄県 (Okinawa)'
-];
+export const CATEGORIAS_LICENCAS = CATEGORIAS_LICENCAS_DATA.map((cat) => ({
+  id: cat.id,
+  nome: cat.nome.pt,
+  icon: cat.icon,
+  licencas: cat.licencas.map((lic) => ({
+    id: lic.id,
+    nome_ja: lic.nome_ja,
+    nome_pt: lic.label.pt
+  }))
+}));
 
-const TIPOS_VISTO = [
-  '永住者 (Visto Permanente)',
-  '定住者 (Visto de Longo Prazo / Teijusha)',
-  '日本人の配偶者等 (Cônjuge de Japonês)',
-  '永住者の配偶者等 (Cônjuge de Permanente)',
-  '特定技能1号 (Habilidades Específicas 1)',
-  '特定技能2号 (Habilidades Específicas 2)',
-  '技術・人文知識・国際業務 (Engenharia / Especialista)',
-  '技能 (Habilidades Técnicas / Chef)',
-  '技能実習 (Estágio Técnico)',
-  '家族滞在 (Dependente Familiar - 28h/sem)',
-  '留学 (Estudante - 28h/sem)',
-  '特別永住者 (Residente Permanente Especial)',
-  'Outro (その他)'
-];
-
-// Categorias e Licenças / Certificações Oficiais exigidas pelas indústrias no Japão (免許・資格・特別教育)
-export const CATEGORIAS_LICENCAS = [
-  {
-    id: 'cargas',
-    nome: 'Cargas, Guindastes & Elevação (玉掛け・クレーン・フォークリフト)',
-    icon: '🏗️',
-    licencas: [
-      { id: 'tamagake_ginou', nome_ja: '玉掛け技能講習 (1t以上)', nome_pt: 'Tamagake (Lingamento de Cargas 1t ou mais)' },
-      { id: 'tamagake_toku', nome_ja: '玉掛け特別教育 (1t未満)', nome_pt: 'Tamagake Leve (Lingamento de Cargas até 1t)' },
-      { id: 'kuren_yukajou', nome_ja: '床上操作式クレーン運転技能講習 (5t以上)', nome_pt: 'Ponte Rolante / Kuren de Chão (5t ou mais)' },
-      { id: 'kuren_kogata', nome_ja: '小型移動式クレーン運転技能講習 (1t〜5t未満)', nome_pt: 'Guindaste Móvel / Kuren Leve (1t a 5t)' },
-      { id: 'kuren_menkyo', nome_ja: 'クレーン・デリック運転士免許 (限定なし / 各種)', nome_pt: 'Licença Oficial de Operador de Guindaste/Derrick' },
-      { id: 'forklift_ginou', nome_ja: 'フォークリフト運転技能講習 (1t以上)', nome_pt: 'Empilhadeira / Forklift (1t ou mais)' },
-      { id: 'forklift_toku', nome_ja: 'フォークリフト特別教育 (1t未満)', nome_pt: 'Empilhadeira Leve (até 1t)' },
-      { id: 'kousho_ginou', nome_ja: '高所作業車運転技能講習 (10m以上)', nome_pt: 'Plataforma Elevatória (10m ou mais)' },
-      { id: 'kousho_toku', nome_ja: '高所作業車特別教育 (10m未満)', nome_pt: 'Plataforma Elevatória (até 10m)' }
-    ]
-  },
-  {
-    id: 'solda',
-    nome: 'Soldagem no Japão (溶接資格・JWES / JIS / 特別教育)',
-    icon: '⚡',
-    licencas: [
-      { id: 'gas_yosetsu', nome_ja: 'ガス溶接技能講習', nome_pt: 'Solda a Gás (Gas Welding)' },
-      { id: 'arc_yosetsu', nome_ja: 'アーク溶接等の業務に係る特別教育', nome_pt: 'Solda Elétrica / Arco Manual (Arc Welding)' },
-      { id: 'hanjido_yosetsu', nome_ja: '半自動溶接 (MAG / MIG / CO2溶接)', nome_pt: 'Solda Semi-automática MAG/MIG/CO2' },
-      { id: 'tig_yosetsu', nome_ja: 'TIG溶接 (アルゴン溶接 - ステンレス・アルミ)', nome_pt: 'Solda TIG / Argônio (Inox e Alumínio)' },
-      { id: 'jis_yosetsu', nome_ja: 'JIS溶接技能者資格 (JIS Z 3801 / 3841 基本級・専門級)', nome_pt: 'Certificação JIS de Soldador Oficial' },
-      { id: 'gas_setsudan', nome_ja: 'ガス切断作業特別教育', nome_pt: 'Corte a Gás (Gas Cutting)' },
-      { id: 'spot_yosetsu', nome_ja: 'スポット溶接・抵抗溶接特別教育', nome_pt: 'Solda a Ponto / Resistência' }
-    ]
-  },
-  {
-    id: 'veiculos',
-    nome: 'Habilitação de Veículos & Trânsito (自動車運転免許・二輪)',
-    icon: '🚗',
-    licencas: [
-      { id: 'cnh_futsu_at', nome_ja: '普通自動車第一種運転免許 (AT限定)', nome_pt: 'Habilitação Carro Passeio Automático (AT)' },
-      { id: 'cnh_futsu_mt', nome_ja: '普通自動車第一種運転免許 (MT)', nome_pt: 'Habilitação Carro Passeio Manual (MT)' },
-      { id: 'cnh_junchugata', nome_ja: '準中型自動車免許 (準中型 7.5t未満)', nome_pt: 'Caminhão Leve (até 7.5t)' },
-      { id: 'cnh_chugata', nome_ja: '中型自動車免許 (中型 / 中型8t限定)', nome_pt: 'Caminhão Médio (até 11t)' },
-      { id: 'cnh_ogata', nome_ja: '大型自動車免許 (大型)', nome_pt: 'Caminhão Pesado / Carreta' },
-      { id: 'cnh_daitoku', nome_ja: '大型特殊自動車免許 (大特 - ショベル等)', nome_pt: 'Veículos Especiais / Pá Carregadeira' },
-      { id: 'cnh_kenin', nome_ja: '牽引自動車免許 (けん引)', nome_pt: 'Reboque / Trailer (Ken-in)' },
-      { id: 'cnh_moto_futsu', nome_ja: '普通自動二輪車免許 (400cc以下)', nome_pt: 'Moto até 400cc' },
-      { id: 'cnh_moto_ogata', nome_ja: '大型自動二輪車免許 (400cc超)', nome_pt: 'Moto Grande (Acima de 400cc)' },
-      { id: 'cnh_gentsuki', nome_ja: '原動機付自転車免許 (原付 50cc)', nome_pt: 'Ciclomotor 50cc' }
-    ]
-  },
-  {
-    id: 'construcao_maquinas',
-    nome: 'Construção Civil & Terraplanagem (建設機械・重機・足場)',
-    icon: '🚜',
-    licencas: [
-      { id: 'sharyou_seichi', nome_ja: '車両系建設機械 (整地・運搬・積込・掘削用 - ユンボ)', nome_pt: 'Escavadeira Hidráulica / Yumbo / Pá' },
-      { id: 'sharyou_kaitai', nome_ja: '車両系建設機械 (解体用 - ブレーカー等)', nome_pt: 'Máquinas Pesadas de Demolição' },
-      { id: 'ashiba_toku', nome_ja: '足場の組立て等特別教育', nome_pt: 'Montagem e Desmontagem de Andaimes' },
-      { id: 'full_harness', nome_ja: 'フルハーネス型墜落制止用器具特別教育', nome_pt: 'Cinto de Segurança Tipo Paraquedista (Full Harness)' },
-      { id: 'roller_toku', nome_ja: 'ローラー運転業務特別教育', nome_pt: 'Rolo Compactador' },
-      { id: 'marunoko_toku', nome_ja: '丸のこ等取扱い特別教育', nome_pt: 'Serra Circular e Disco de Corte' }
-    ]
-  },
-  {
-    id: 'fabrica_seguranca',
-    nome: 'Fábrica, Indústria & Segurança do Trabalho (製造・機械・安全衛生)',
-    icon: '🏭',
-    licencas: [
-      { id: 'press_kanagata', nome_ja: 'プレス機械作業主任者 / 金型取扱特別教育', nome_pt: 'Prensa Mecânica e Troca de Molde' },
-      { id: 'kensaku_toishi', nome_ja: '研削といし取替え等特別教育 (自由研削・機械研削)', nome_pt: 'Esmeril e Troca de Rebolo' },
-      { id: 'sangyou_robot', nome_ja: '産業用ロボット教示等特別教育', nome_pt: 'Operação e Programação de Robôs Industriais' },
-      { id: 'tokutei_kagaku', nome_ja: '特定化学物質作業主任者', nome_pt: 'Substâncias Químicas Especiais' },
-      { id: 'yuuki_youzai', nome_ja: '有機溶剤作業主任者', nome_pt: 'Manipulação de Solventes Orgânicos' },
-      { id: 'sanketsu', nome_ja: '酸素欠乏・硫化水素危険作業主任者', nome_pt: 'Trabalho em Locais Confinados / Asfixia' },
-      { id: 'boiler_toriatsukai', nome_ja: 'ボイラー取扱技能講習 / ボイラー技士', nome_pt: 'Operador de Caldeira (Boiler)' },
-      { id: 'eisei_kanrisha', nome_ja: '第一種・第二種 衛生管理者', nome_pt: 'Gestor de Higiene e Segurança Ocupacional' }
-    ]
-  },
-  {
-    id: 'idiomas_gestao',
-    nome: 'Idiomas & Gestão (語学・IT・管理)',
-    icon: '📚',
-    licencas: [
-      { id: 'jlpt_n1', nome_ja: '日本語能力試験 N1 (JLPT N1)', nome_pt: 'Proficiência em Língua Japonesa N1' },
-      { id: 'jlpt_n2', nome_ja: '日本語能力試験 N2 (JLPT N2)', nome_pt: 'Proficiência em Língua Japonesa N2' },
-      { id: 'jlpt_n3', nome_ja: '日本語能力試験 N3 (JLPT N3)', nome_pt: 'Proficiência em Língua Japonesa N3' },
-      { id: 'jlpt_n4', nome_ja: '日本語能力試験 N4 (JLPT N4)', nome_pt: 'Proficiência em Língua Japonesa N4' },
-      { id: 'bousai_kanrisha', nome_ja: '防火・防災管理者', nome_pt: 'Gestor de Prevenção e Combate a Incêndios' }
-    ]
-  }
-];
+function getPlanTitle(statusPlano, locale) {
+  if (statusPlano.isAdmin) return gt('gestorTrabalhadores.planAdminTitle', {}, locale);
+  if (statusPlano.isPro) return gt('gestorTrabalhadores.planProTitle', {}, locale);
+  return gt('gestorTrabalhadores.planFreeTitle', {}, locale);
+}
 
 export async function renderGestorTrabalhadores(app) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) { navigate('/login?role=gestor'); return; }
+
+  const locale = getLocale();
+  const intlLocale = getIntlLocale(locale);
+  const PROVINCES = getLocalizedProvinces(locale);
+  const VISAS = getLocalizedVisas(locale);
+  const CONTRACTS = getLocalizedContracts(locale);
+  const GENDERS = getLocalizedGenders(locale);
+  const BANK_TYPES = getLocalizedBankAccountTypes(locale);
+  const LICENSE_CATS = getLocalizedLicenseCategories(locale);
 
   sessionStorage.setItem('keiro_active_role', 'gestor');
 
@@ -167,22 +89,23 @@ export async function renderGestorTrabalhadores(app) {
           <div id="view-lista-trabalhadores" style="${(editId || isNovoDirect) ? 'display: none;' : 'display: block;'}">
             <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem;">
               <div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
-                  <h1>Gestão de Trabalhadores</h1>
-                  <span class="badge-role-gestor">労働者名簿</span>
+                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; flex-wrap: wrap;">
+                  <h1>${escapeHtml(gt('gestorTrabalhadores.pageTitle', {}, locale))}</h1>
+                  <span class="badge-role-gestor">${escapeHtml(gt('gestorTrabalhadores.rosterBadge', {}, locale))}</span>
                 </div>
-                <p>Ficha cadastral completa baseada no padrão de contratação japonês (履歴書・雇用管理)</p>
+                <p>${escapeHtml(gt('gestorTrabalhadores.pageSubtitle', {}, locale))}</p>
               </div>
-              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              <div class="dashboard-header-actions" style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+                ${renderLangSwitcher({ extraClass: 'dashboard-lang-switcher-desktop' })}
                 ${trabalhadores.length > 0 ? `
-                  <button type="button" class="btn btn-outline" id="btn-limpar-todos-trabalhadores" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--color-danger); border-color: var(--color-danger);" title="Excluir todos os cadastros e registros de horas">
+                  <button type="button" class="btn btn-outline" id="btn-limpar-todos-trabalhadores" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--color-error); border-color: var(--color-error);" title="${escapeHtml(gt('gestorTrabalhadores.deleteAllTitle', {}, locale))}">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                    <span>Excluir Todos (${trabalhadores.length})</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.deleteAllBtn', { count: trabalhadores.length }, locale))}</span>
                   </button>
                 ` : ''}
-                <button type="button" class="btn btn-primary" id="btn-novo-trabalhador" style="display: inline-flex; align-items: center; gap: 0.4rem; ${statusPlano.atingiuLimite && !statusPlano.isPro ? 'border-color: #ef4444; background: #dc2626;' : ''}">
+                <button type="button" class="btn btn-primary" id="btn-novo-trabalhador" style="display: inline-flex; align-items: center; gap: 0.4rem; ${statusPlano.atingiuLimite && !statusPlano.isPro ? 'border-color: var(--color-error); background: var(--color-error); color: #ffffff;' : ''}">
                   ${statusPlano.atingiuLimite && !statusPlano.isPro ? '🔒' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'}
-                  <span>Cadastrar Novo Trabalhador (履歴書)</span>
+                  <span>${escapeHtml(gt('gestorTrabalhadores.newWorkerBtn', {}, locale))}</span>
                 </button>
               </div>
             </div>
@@ -193,19 +116,19 @@ export async function renderGestorTrabalhadores(app) {
                 <span style="font-size: 1.5rem;">${statusPlano.isPro ? '👑' : (statusPlano.atingiuLimite ? '🔒' : '📊')}</span>
                 <div>
                   <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                    <span class="plan-card-title">${escapeHtml(statusPlano.nomePlano)}</span>
+                    <span class="plan-card-title">${escapeHtml(getPlanTitle(statusPlano, locale))}</span>
                     <span class="${statusPlano.isPro ? 'badge-plan-pro' : (statusPlano.atingiuLimite ? 'badge-plan-limit' : 'badge-plan-free')}">
-                      ${statusPlano.isAdmin ? '👑 Acesso Total Administrador' : (statusPlano.isPro ? 'Cadastros Ilimitados Liberados' : `${statusPlano.totalCadastrados} de ${statusPlano.limite} cadastros utilizados`)}
+                      ${statusPlano.isAdmin ? `👑 ${escapeHtml(gt('gestorTrabalhadores.planAdminBadge', {}, locale))}` : (statusPlano.isPro ? escapeHtml(gt('gestorTrabalhadores.planProBadge', {}, locale)) : escapeHtml(gt('gestorTrabalhadores.planFreeBadge', { used: statusPlano.totalCadastrados, limit: statusPlano.limite }, locale)))}
                     </span>
                   </div>
                   <div class="plan-card-desc">
                     ${statusPlano.isAdmin
-                      ? `<strong style="color: var(--color-primary);">Conta de Administrador do Sistema</strong> — Acesso total e cadastros ilimitados liberados sem necessidade de chave.`
+                      ? gt('gestorTrabalhadores.planAdminDesc', {}, locale)
                       : (statusPlano.isPro
-                        ? `Chave ativa: <code class="plan-code-badge">${escapeHtml(statusPlano.chaveCodigo || 'PRO-ILIMITADO')}</code> (Uso Único Anti-Fraude Vinculado)`
+                        ? gt('gestorTrabalhadores.planProDesc', { code: escapeHtml(statusPlano.chaveCodigo || 'PRO-ILIMITADO') }, locale)
                         : (statusPlano.atingiuLimite
-                          ? `<strong style="color: var(--color-danger);">Limite de 5 trabalhadores atingido!</strong> Para cadastrar mais trabalhadores, ative sua chave de liberação.`
-                          : `Você tem <strong>${statusPlano.restantes}</strong> cadastro(s) livre(s) restante(s) na sua conta de gestor.`))}
+                          ? gt('gestorTrabalhadores.planLimitDesc', { limit: statusPlano.limite }, locale)
+                          : gt('gestorTrabalhadores.planFreeDesc', { remaining: statusPlano.restantes }, locale)))}
                   </div>
                 </div>
               </div>
@@ -214,16 +137,16 @@ export async function renderGestorTrabalhadores(app) {
                 ${statusPlano.isPro ? `
                   ${isUsuarioAdmin(user) ? `
                     <a href="#/admin-licencas" class="btn btn-outline" style="font-size: 0.78rem; display: inline-flex; align-items: center; gap: 0.3rem;">
-                      <span>⚙️ Gerenciar Licenças</span>
+                      <span>⚙️ ${escapeHtml(gt('gestorTrabalhadores.manageLicensesBtn', {}, locale))}</span>
                     </a>
                   ` : `
                     <span class="badge-plan-pro" style="font-size: 0.78rem; padding: 0.35rem 0.75rem;">
-                      <span>✓ Acesso PRO Ilimitado</span>
+                      <span>${escapeHtml(gt('gestorTrabalhadores.proUnlimitedBadge', {}, locale))}</span>
                     </span>
                   `}
                 ` : `
                   <button type="button" class="btn ${statusPlano.atingiuLimite ? 'btn-danger' : 'btn-primary'}" id="btn-ativar-chave-banner" style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.4rem;">
-                    <span>🔑 Inserir Chave de Liberação</span>
+                    <span>🔑 ${escapeHtml(gt('gestorTrabalhadores.enterKeyBtn', {}, locale))}</span>
                   </button>
                 `}
               </div>
@@ -233,13 +156,13 @@ export async function renderGestorTrabalhadores(app) {
             <div class="card" style="margin-bottom: 1.5rem; padding: 1rem 1.25rem;">
               <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: center;">
                 <div style="flex: 1; min-width: 240px;" class="form-group">
-                  <input type="text" id="filtro-busca" placeholder="🔍 Buscar por nome, ID (0001), zairyu card..." style="margin: 0;" />
+                  <input type="text" id="filtro-busca" placeholder="🔍 ${escapeHtml(gt('gestorTrabalhadores.searchPlaceholder', {}, locale))}" style="margin: 0;" />
                 </div>
                 <div style="width: 200px;" class="form-group">
                   <select id="filtro-status" style="margin: 0;">
-                    <option value="todos">Todos os Trabalhadores</option>
-                    <option value="ativos">Apenas Ativos</option>
-                    <option value="inativos">Inativos</option>
+                    <option value="todos">${escapeHtml(gt('gestorTrabalhadores.filterAll', {}, locale))}</option>
+                    <option value="ativos">${escapeHtml(gt('gestorTrabalhadores.filterActive', {}, locale))}</option>
+                    <option value="inativos">${escapeHtml(gt('gestorTrabalhadores.filterInactive', {}, locale))}</option>
                   </select>
                 </div>
               </div>
@@ -251,13 +174,13 @@ export async function renderGestorTrabalhadores(app) {
                 <table class="summary-table" style="width: 100%;">
                   <thead>
                     <tr>
-                      <th style="width: 90px;">ID</th>
-                      <th>Nome Completo (氏名)</th>
-                      <th>Visto & Validade</th>
-                      <th>Regime / Cargo</th>
-                      <th class="col-num">Taxa Base</th>
-                      <th>Contato</th>
-                      <th style="text-align: center; width: 160px;">Ações</th>
+                      <th style="width: 90px;">${escapeHtml(gt('gestorTrabalhadores.colId', {}, locale))}</th>
+                      <th>${escapeHtml(gt('gestorTrabalhadores.colFullName', {}, locale))}</th>
+                      <th>${escapeHtml(gt('gestorTrabalhadores.colVisaExpiry', {}, locale))}</th>
+                      <th>${escapeHtml(gt('gestorTrabalhadores.colContractRole', {}, locale))}</th>
+                      <th class="col-num">${escapeHtml(gt('gestorTrabalhadores.colBaseRate', {}, locale))}</th>
+                      <th>${escapeHtml(gt('gestorTrabalhadores.colContact', {}, locale))}</th>
+                      <th style="text-align: center; width: 160px;">${escapeHtml(gt('gestorTrabalhadores.colActions', {}, locale))}</th>
                     </tr>
                   </thead>
                   <tbody id="lista-trabalhadores-body">
@@ -279,28 +202,29 @@ export async function renderGestorTrabalhadores(app) {
               <div>
                 <button type="button" id="btn-voltar-lista" class="btn btn-outline" style="margin-bottom: 0.85rem; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.85rem; font-size: 0.85rem;">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-                  <span>← Voltar para Lista de Trabalhadores (労働者名簿)</span>
+                  <span>${escapeHtml(gt('gestorTrabalhadores.backToList', {}, locale))}</span>
                 </button>
                 <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-                  <h1 id="form-page-title" style="margin: 0; font-size: 1.5rem;">Cadastrar Novo Trabalhador (履歴書)</h1>
-                  <span class="badge-role-gestor" id="form-page-badge">新規登録</span>
+                  <h1 id="form-page-title" style="margin: 0; font-size: 1.5rem;">${escapeHtml(gt('gestorTrabalhadores.formCreateTitle', {}, locale))}</h1>
+                  <span class="badge-role-gestor" id="form-page-badge">${escapeHtml(gt('gestorTrabalhadores.formCreateBadge', {}, locale))}</span>
                 </div>
-                <p id="form-page-subtitle" style="margin-top: 0.25rem; color: #94a3b8; font-size: 0.88rem;">
-                  Ficha cadastral completa baseada no padrão de contratação japonês (履歴書・雇用管理)
+                <p id="form-page-subtitle" style="margin-top: 0.25rem; color: var(--color-text-secondary); font-size: 0.88rem;">
+                  ${escapeHtml(gt('gestorTrabalhadores.formCreateSubtitle', {}, locale))}
                 </p>
               </div>
-              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-                <button type="button" class="btn btn-outline btn-cancel-action">Cancelar</button>
-                <button type="button" class="btn btn-outline" id="btn-export-rirekisho-form" style="display: inline-flex; align-items: center; gap: 0.4rem; border-color: #0284c7; color: #0284c7;" title="Exportar Currículo Japonês (履歴書 JIS A4)">
+              <div class="dashboard-header-actions" style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+                ${renderLangSwitcher({ extraClass: 'dashboard-lang-switcher-desktop' })}
+                <button type="button" class="btn btn-outline btn-cancel-action">${escapeHtml(gt('gestorTrabalhadores.cancel', {}, locale))}</button>
+                <button type="button" class="btn btn-outline" id="btn-export-rirekisho-form" style="display: inline-flex; align-items: center; gap: 0.4rem; border-color: var(--color-primary); color: var(--color-primary);" title="${escapeHtml(gt('gestorTrabalhadores.exportRirekishoTitle', {}, locale))}">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                  <span>Exportar 履歴書 (PDF)</span>
+                  <span>${escapeHtml(gt('gestorTrabalhadores.exportRirekishoBtn', {}, locale))}</span>
                 </button>
-                <button type="button" class="btn btn-outline" id="btn-excluir-trabalhador-form-topo" style="display: none; align-items: center; gap: 0.4rem; border-color: #ef4444; color: #ef4444;" title="Excluir este cadastro de trabalhador">
-                  <span>🗑️ Excluir</span>
+                <button type="button" class="btn btn-outline" id="btn-excluir-trabalhador-form-topo" style="display: none; align-items: center; gap: 0.4rem; border-color: var(--color-error); color: var(--color-error);" title="${escapeHtml(gt('gestorTrabalhadores.deleteWorkerTitle', {}, locale))}">
+                  <span>🗑️ ${escapeHtml(gt('gestorTrabalhadores.deleteShortBtn', {}, locale))}</span>
                 </button>
                 <button type="button" class="btn btn-primary" id="btn-salvar-topo" style="display: inline-flex; align-items: center; gap: 0.4rem;">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                  <span>Salvar Ficha Cadastral</span>
+                  <span>${escapeHtml(gt('gestorTrabalhadores.saveRecordBtn', {}, locale))}</span>
                 </button>
               </div>
             </div>
@@ -309,7 +233,7 @@ export async function renderGestorTrabalhadores(app) {
             <div id="form-error" class="alert alert-error" style="display: none; margin-bottom: 1.25rem;"></div>
             <div id="form-success" class="alert alert-success" style="display: none; margin-bottom: 1.25rem;"></div>
 
-            <!-- Formulário da Ficha (履歴書) -->
+            <!-- Formulário da Ficha -->
             <form id="form-trabalhador" autocomplete="off">
               <input type="hidden" id="trab-id" value="" />
 
@@ -318,47 +242,45 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>👤</span>
-                    <span>1. Identificação Pessoal & Dados Básicos</span>
-                    <span class="rirekisho-card-subtitle">(基本情報・本人確認)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec1Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec1Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Obrigatório</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec1Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-codigo">ID do Trabalhador (Automático)</label>
-                    <input type="text" id="trab-codigo" placeholder="0001" readonly style="font-family: monospace; font-weight: 700; color: var(--color-primary); background: var(--color-bg); cursor: not-allowed;" title="ID gerado automaticamente em ordem sequencial (0001, 0002...)" />
+                    <label for="trab-codigo">${escapeHtml(gt('gestorTrabalhadores.fieldWorkerId', {}, locale))}</label>
+                    <input type="text" id="trab-codigo" placeholder="0001" readonly style="font-family: monospace; font-weight: 700; color: var(--color-primary); background: var(--color-bg); cursor: not-allowed;" title="${escapeHtml(gt('gestorTrabalhadores.fieldWorkerIdTitle', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-nome-alfabeto">Nome Completo (Romaji / Passaporte) *</label>
-                    <input type="text" id="trab-nome-alfabeto" placeholder="Ex: SILVA SANTOS CARLOS" required />
+                    <label for="trab-nome-alfabeto">${escapeHtml(gt('gestorTrabalhadores.fieldFullNameRomaji', {}, locale))}</label>
+                    <input type="text" id="trab-nome-alfabeto" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldFullNameRomajiPh', {}, locale))}" required />
                   </div>
                   <div class="form-group">
-                    <label for="trab-nome-kanji">Nome em Kanji (氏名・漢字)</label>
-                    <input type="text" id="trab-nome-kanji" placeholder="Ex: シルバ カルロス ou 田中 太郎" />
+                    <label for="trab-nome-kanji">${escapeHtml(gt('gestorTrabalhadores.fieldNameKanji', {}, locale))}</label>
+                    <input type="text" id="trab-nome-kanji" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldNameKanjiPh', {}, locale))}" />
                   </div>
                 </div>
 
                 <div class="form-grid-4">
                   <div class="form-group">
-                    <label for="trab-nome-kana">Nome em Katakana (フリガナ)</label>
-                    <input type="text" id="trab-nome-kana" placeholder="シルバ サントス カルロス" />
+                    <label for="trab-nome-kana">${escapeHtml(gt('gestorTrabalhadores.fieldNameKana', {}, locale))}</label>
+                    <input type="text" id="trab-nome-kana" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldNameKanaPh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-nascimento">Nascimento (生年月日)</label>
+                    <label for="trab-nascimento">${escapeHtml(gt('gestorTrabalhadores.fieldBirthDate', {}, locale))}</label>
                     <input type="date" id="trab-nascimento" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-genero">Gênero (性別)</label>
+                    <label for="trab-genero">${escapeHtml(gt('gestorTrabalhadores.fieldGender', {}, locale))}</label>
                     <select id="trab-genero">
-                      <option value="Masculino">Masculino (男)</option>
-                      <option value="Feminino">Feminino (女)</option>
-                      <option value="Outro">Outro (その他)</option>
+                      ${GENDERS.map(g => `<option value="${escapeHtml(g.value)}">${escapeHtml(g.label)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="trab-nacionalidade">Nacionalidade (国籍)</label>
-                    <input type="text" id="trab-nacionalidade" placeholder="Brasil (ブラジル)" />
+                    <label for="trab-nacionalidade">${escapeHtml(gt('gestorTrabalhadores.fieldNationality', {}, locale))}</label>
+                    <input type="text" id="trab-nacionalidade" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldNationalityPh', {}, locale))}" />
                   </div>
                 </div>
               </div>
@@ -368,42 +290,42 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🏡</span>
-                    <span>2. Endereço no Japão & Contato</span>
-                    <span class="rirekisho-card-subtitle">(現住所・連絡先)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec2Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec2Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Residência</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec2Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-cep">CEP (〒 郵便番号)</label>
-                    <input type="text" id="trab-cep" placeholder="〒 460-0001" maxlength="9" />
+                    <label for="trab-cep">${escapeHtml(gt('gestorTrabalhadores.fieldPostalCode', {}, locale))}</label>
+                    <input type="text" id="trab-cep" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldPostalCodePh', {}, locale))}" maxlength="9" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-provincia">Província (都道府県)</label>
+                    <label for="trab-provincia">${escapeHtml(gt('gestorTrabalhadores.fieldPrefecture', {}, locale))}</label>
                     <select id="trab-provincia">
-                      <option value="">Selecione a Província</option>
-                      ${PROVINCIAS_JAPAO.map(p => `<option value="${p}">${p}</option>`).join('')}
+                      <option value="">${escapeHtml(gt('gestorTrabalhadores.selectPrefecture', {}, locale))}</option>
+                      ${PROVINCES.map(p => `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="trab-cidade">Cidade e Bairro (市区町村・町名)</label>
-                    <input type="text" id="trab-cidade" placeholder="Ex: 豊田市トヨタ町1番地" />
+                    <label for="trab-cidade">${escapeHtml(gt('gestorTrabalhadores.fieldCity', {}, locale))}</label>
+                    <input type="text" id="trab-cidade" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldCityPh', {}, locale))}" />
                   </div>
                 </div>
 
                 <div class="form-grid-3">
                   <div class="form-group">
-                    <label for="trab-endereco">Complemento / Prédio (番地・マンション名・部屋番号)</label>
-                    <input type="text" id="trab-endereco" placeholder="Ex: メゾン豊田 203号室" />
+                    <label for="trab-endereco">${escapeHtml(gt('gestorTrabalhadores.fieldAddressComp', {}, locale))}</label>
+                    <input type="text" id="trab-endereco" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldAddressCompPh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-telefone">Telefone no Japão (電話番号)</label>
-                    <input type="tel" id="trab-telefone" placeholder="090-1234-5678" />
+                    <label for="trab-telefone">${escapeHtml(gt('gestorTrabalhadores.fieldPhone', {}, locale))}</label>
+                    <input type="tel" id="trab-telefone" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldPhonePh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-email">E-mail de Contato (メール)</label>
-                    <input type="email" id="trab-email" placeholder="exemplo@email.com" />
+                    <label for="trab-email">${escapeHtml(gt('gestorTrabalhadores.fieldEmail', {}, locale))}</label>
+                    <input type="email" id="trab-email" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldEmailPh', {}, locale))}" />
                   </div>
                 </div>
               </div>
@@ -413,38 +335,38 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🪪</span>
-                    <span>3. Status de Residência & Documentação Fiscal</span>
-                    <span class="rirekisho-card-subtitle">(在留資格・在留カード・マイナンバー・インボイス)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec3Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec3Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Conformidade Legal</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec3Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-visto">Status de Permanência / Visto (在留資格)</label>
+                    <label for="trab-visto">${escapeHtml(gt('gestorTrabalhadores.fieldVisaStatus', {}, locale))}</label>
                     <select id="trab-visto">
-                      <option value="">Selecione o Visto</option>
-                      ${TIPOS_VISTO.map(v => `<option value="${v}">${v}</option>`).join('')}
+                      <option value="">${escapeHtml(gt('gestorTrabalhadores.selectVisa', {}, locale))}</option>
+                      ${VISAS.map(v => `<option value="${escapeHtml(v.value)}">${escapeHtml(v.label)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="trab-zairyu">Nº Zairyu Card (在留カード番号 - 12 dígitos)</label>
-                    <input type="text" id="trab-zairyu" placeholder="AB12345678CD" maxlength="12" style="text-transform: uppercase; font-family: monospace;" />
+                    <label for="trab-zairyu">${escapeHtml(gt('gestorTrabalhadores.fieldZairyuNo', {}, locale))}</label>
+                    <input type="text" id="trab-zairyu" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldZairyuNoPh', {}, locale))}" maxlength="12" style="text-transform: uppercase; font-family: monospace;" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-validade-zairyu">Validade do Zairyu Card (有効期限)</label>
+                    <label for="trab-validade-zairyu">${escapeHtml(gt('gestorTrabalhadores.fieldZairyuExpiry', {}, locale))}</label>
                     <input type="date" id="trab-validade-zairyu" />
                   </div>
                 </div>
 
                 <div class="form-grid-2">
                   <div class="form-group">
-                    <label for="trab-mynumber">My Number (マイナンバー - 12 dígitos)</label>
-                    <input type="text" id="trab-mynumber" placeholder="1234 5678 9012" maxlength="16" style="font-family: monospace;" />
+                    <label for="trab-mynumber">${escapeHtml(gt('gestorTrabalhadores.fieldMyNumber', {}, locale))}</label>
+                    <input type="text" id="trab-mynumber" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldMyNumberPh', {}, locale))}" maxlength="16" style="font-family: monospace;" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-invoice">Nº Emissor de Invoice (適格請求書 T+13 dígitos)</label>
-                    <input type="text" id="trab-invoice" placeholder="T1234567890123" maxlength="14" style="font-family: monospace;" />
+                    <label for="trab-invoice">${escapeHtml(gt('gestorTrabalhadores.fieldInvoiceNo', {}, locale))}</label>
+                    <input type="text" id="trab-invoice" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldInvoiceNoPh', {}, locale))}" maxlength="14" style="font-family: monospace;" />
                   </div>
                 </div>
               </div>
@@ -454,64 +376,64 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>📜</span>
-                    <span>4. Licenças, Habilitações & Qualificações no Japão</span>
-                    <span class="rirekisho-card-subtitle">(免許・資格・技能講習・特別教育)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec4Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec4Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill" id="badge-contador-licencas">0 qualificações</span>
+                  <span class="rirekisho-pill" id="badge-contador-licencas">${escapeHtml(gt('gestorTrabalhadores.licCountMany', { count: 0 }, locale))}</span>
                 </div>
 
-                <p style="font-size: 0.85rem; color: #94a3b8; margin-top: -0.25rem; margin-bottom: 1rem;">
-                  Cadastre as habilitações oficiais, cursos especiais (特別教育) e certificados exigidos pelas empresas e indústrias no Japão (玉掛け, クレーン, 溶接, フォークリフト, 運転免許等).
+                <p style="font-size: 0.85rem; color: var(--color-text-secondary); margin-top: -0.25rem; margin-bottom: 1rem;">
+                  ${escapeHtml(gt('gestorTrabalhadores.sec4Desc', {}, locale))}
                 </p>
 
                 <!-- Box seletor de licenças -->
-                <div class="card" style="background: var(--color-bg); border: 1px solid var(--color-border); padding: 1rem; margin-bottom: 1.25rem;">
+                <div class="card" style="background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 1rem; margin-bottom: 1.25rem;">
                   <div style="font-size: 0.82rem; font-weight: 700; color: var(--color-text); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
                     <span>➕</span>
-                    <span>Adicionar Licença ou Qualificação</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.addLicBoxTitle', {}, locale))}</span>
                   </div>
 
                   <div class="form-grid-3" style="align-items: flex-end; gap: 0.75rem;">
                     <div class="form-group" style="margin: 0;">
-                      <label for="select-categoria-licenca" style="font-size: 0.75rem;">1. Categoria da Licença</label>
+                      <label for="select-categoria-licenca" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.step1Category', {}, locale))}</label>
                       <select id="select-categoria-licenca">
-                        <option value="">Selecione uma Categoria</option>
-                        ${CATEGORIAS_LICENCAS.map(c => `<option value="${c.id}">${c.icon} ${c.nome}</option>`).join('')}
-                        <option value="personalizado">✏️ Licença Personalizada / Outra (カスタム資格)</option>
+                        <option value="">${escapeHtml(gt('gestorTrabalhadores.selectCategory', {}, locale))}</option>
+                        ${LICENSE_CATS.map(c => `<option value="${escapeHtml(c.id)}">${c.icon} ${escapeHtml(c.nome)}</option>`).join('')}
+                        <option value="personalizado">✏️ ${escapeHtml(gt('gestorTrabalhadores.customLicOption', {}, locale))}</option>
                       </select>
                     </div>
 
                     <div class="form-group" style="margin: 0;" id="wrap-select-licenca">
-                      <label for="select-licenca-predefinida" style="font-size: 0.75rem;">2. Qualificação / Curso Pré-determinado</label>
+                      <label for="select-licenca-predefinida" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.step2Preset', {}, locale))}</label>
                       <select id="select-licenca-predefinida" disabled>
-                        <option value="">Selecione a categoria primeiro</option>
+                        <option value="">${escapeHtml(gt('gestorTrabalhadores.selectCategoryFirst', {}, locale))}</option>
                       </select>
                     </div>
 
                     <div>
                       <button type="button" class="btn btn-primary" id="btn-adicionar-licenca" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; cursor: pointer;">
-                        <span>+ Adicionar à Ficha</span>
+                        <span>${escapeHtml(gt('gestorTrabalhadores.addToProfileBtn', {}, locale))}</span>
                       </button>
                     </div>
                   </div>
 
                   <!-- Painel de Licença Personalizada -->
-                  <div id="wrap-licenca-customizada" style="display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed #475569;">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: #60a5fa; margin-bottom: 0.5rem;">
-                      Nova Licença / Qualificação Personalizada (カスタム資格):
+                  <div id="wrap-licenca-customizada" style="display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--color-border);">
+                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--color-primary); margin-bottom: 0.5rem;">
+                      ${escapeHtml(gt('gestorTrabalhadores.customLicTitle', {}, locale))}
                     </div>
                     <div class="form-grid-3" style="align-items: flex-end; gap: 0.75rem;">
                       <div class="form-group" style="margin: 0;">
-                        <label for="custom-licenca-nome-ja" style="font-size: 0.75rem;">Nome Oficial em Japonês (資格名) *</label>
-                        <input type="text" id="custom-licenca-nome-ja" placeholder="Ex: トヨタ社内認定資格, 旋盤作業" />
+                        <label for="custom-licenca-nome-ja" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.customLicNameJa', {}, locale))}</label>
+                        <input type="text" id="custom-licenca-nome-ja" placeholder="${escapeHtml(gt('gestorTrabalhadores.customLicNameJaPh', {}, locale))}" />
                       </div>
                       <div class="form-group" style="margin: 0;">
-                        <label for="custom-licenca-nome-pt" style="font-size: 0.75rem;">Descrição em Português</label>
-                        <input type="text" id="custom-licenca-nome-pt" placeholder="Ex: Certificação Interna Toyota, Torneiro" />
+                        <label for="custom-licenca-nome-pt" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.customLicNameLocal', {}, locale))}</label>
+                        <input type="text" id="custom-licenca-nome-pt" placeholder="${escapeHtml(gt('gestorTrabalhadores.customLicNameLocalPh', {}, locale))}" />
                       </div>
                       <div>
                         <button type="button" class="btn btn-primary" id="btn-confirmar-custom-licenca" style="width: 100%;">
-                          + Inserir Licença
+                          ${escapeHtml(gt('gestorTrabalhadores.insertLicBtn', {}, locale))}
                         </button>
                       </div>
                     </div>
@@ -522,39 +444,39 @@ export async function renderGestorTrabalhadores(app) {
                 <div id="container-licencas-adicionadas"></div>
               </div>
 
-              <!-- SEÇÃO 5: Histórico Escolar (学歴 - Opcional) -->
+              <!-- SEÇÃO 5: Histórico Escolar (Opcional) -->
               <div class="rirekisho-card">
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🎓</span>
-                    <span>5. Histórico Escolar & Acadêmico</span>
-                    <span class="rirekisho-card-subtitle">(学歴 — Opcional)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec5Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec5Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill" style="background: rgba(147, 51, 234, 0.15); color: #c084fc;">Currículo JIS</span>
+                  <span class="rirekisho-pill" style="background: var(--color-primary-50); color: var(--color-primary); border: 1px solid var(--color-primary-light);">${escapeHtml(gt('gestorTrabalhadores.sec5Pill', {}, locale))}</span>
                 </div>
 
                 <p style="font-size: 0.82rem; color: var(--color-text-secondary); margin-bottom: 0.85rem;">
-                  Adicione apenas as instituições e formações reais do trabalhador. Se nenhum registro for adicionado, a seção de escolaridade será impressa totalmente em branco na folha.
+                  ${escapeHtml(gt('gestorTrabalhadores.sec5Desc', {}, locale))}
                 </p>
 
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--color-border); border-radius: 8px; padding: 0.85rem; margin-bottom: 1rem;">
+                <div style="background: var(--color-primary-50); border: 1px dashed var(--color-border); border-radius: var(--radius-lg); padding: 0.85rem; margin-bottom: 1rem;">
                   <div class="form-grid-3" style="align-items: flex-end; gap: 0.75rem;">
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-escolar-ano" style="font-size: 0.75rem;">Ano (年) - Ex: 2018</label>
-                      <input type="number" id="input-escolar-ano" placeholder="Ex: 2018" min="1950" max="2100" />
+                      <label for="input-escolar-ano" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.eduYearLabel', {}, locale))}</label>
+                      <input type="number" id="input-escolar-ano" placeholder="2018" min="1950" max="2100" />
                     </div>
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-escolar-mes" style="font-size: 0.75rem;">Mês (月) - Ex: 3 ou 4</label>
-                      <input type="number" id="input-escolar-mes" placeholder="Ex: 3" min="1" max="12" />
+                      <label for="input-escolar-mes" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.eduMonthLabel', {}, locale))}</label>
+                      <input type="number" id="input-escolar-mes" placeholder="3" min="1" max="12" />
                     </div>
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-escolar-texto" style="font-size: 0.75rem;">Instituição / Formação (学校名・学部・卒業等)</label>
-                      <input type="text" id="input-escolar-texto" placeholder="Ex: 高等学校 卒業 ou Ensino Médio Completo" />
+                      <label for="input-escolar-texto" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.eduTextLabel', {}, locale))}</label>
+                      <input type="text" id="input-escolar-texto" placeholder="${escapeHtml(gt('gestorTrabalhadores.eduTextPh', {}, locale))}" />
                     </div>
                   </div>
                   <div style="margin-top: 0.65rem; text-align: right;">
-                    <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-escolar" style="display: inline-flex; align-items: center; gap: 0.35rem; color: #a855f7; border-color: #a855f7;">
-                      <span>+ Adicionar Formação Escolar (学歴追加)</span>
+                    <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-escolar" style="display: inline-flex; align-items: center; gap: 0.35rem; color: var(--color-primary); border-color: var(--color-primary);">
+                      <span>${escapeHtml(gt('gestorTrabalhadores.eduAddBtn', {}, locale))}</span>
                     </button>
                   </div>
                 </div>
@@ -562,39 +484,39 @@ export async function renderGestorTrabalhadores(app) {
                 <div id="container-historico-escolar"></div>
               </div>
 
-              <!-- SEÇÃO 6: Histórico Profissional Anterior (職歴 - Opcional) -->
+              <!-- SEÇÃO 6: Histórico Profissional Anterior (Opcional) -->
               <div class="rirekisho-card">
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🏢</span>
-                    <span>6. Histórico Profissional Anterior</span>
-                    <span class="rirekisho-card-subtitle">(職歴 — Opcional)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec6Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec6Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8;">Experiências</span>
+                  <span class="rirekisho-pill" style="background: var(--color-primary-50); color: var(--color-primary); border: 1px solid var(--color-primary-light);">${escapeHtml(gt('gestorTrabalhadores.sec6Pill', {}, locale))}</span>
                 </div>
 
                 <p style="font-size: 0.82rem; color: var(--color-text-secondary); margin-bottom: 0.85rem;">
-                  Adicione as empresas anteriores e cargos reais do trabalhador. Se nada for adicionado, a seção de histórico profissional será impressa em branco.
+                  ${escapeHtml(gt('gestorTrabalhadores.sec6Desc', {}, locale))}
                 </p>
 
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--color-border); border-radius: 8px; padding: 0.85rem; margin-bottom: 1rem;">
+                <div style="background: var(--color-primary-50); border: 1px dashed var(--color-border); border-radius: var(--radius-lg); padding: 0.85rem; margin-bottom: 1rem;">
                   <div class="form-grid-3" style="align-items: flex-end; gap: 0.75rem;">
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-profissional-ano" style="font-size: 0.75rem;">Ano (年) - Ex: 2020</label>
-                      <input type="number" id="input-profissional-ano" placeholder="Ex: 2020" min="1950" max="2100" />
+                      <label for="input-profissional-ano" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.workYearLabel', {}, locale))}</label>
+                      <input type="number" id="input-profissional-ano" placeholder="2020" min="1950" max="2100" />
                     </div>
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-profissional-mes" style="font-size: 0.75rem;">Mês (月) - Ex: 4</label>
-                      <input type="number" id="input-profissional-mes" placeholder="Ex: 4" min="1" max="12" />
+                      <label for="input-profissional-mes" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.workMonthLabel', {}, locale))}</label>
+                      <input type="number" id="input-profissional-mes" placeholder="4" min="1" max="12" />
                     </div>
                     <div class="form-group" style="margin: 0;">
-                      <label for="input-profissional-texto" style="font-size: 0.75rem;">Empresa / Cargo / Evento (会社名・業務内容・入退社)</label>
-                      <input type="text" id="input-profissional-texto" placeholder="Ex: 株式会社〇〇 入社 ou Montador Automotivo" />
+                      <label for="input-profissional-texto" style="font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.workTextLabel', {}, locale))}</label>
+                      <input type="text" id="input-profissional-texto" placeholder="${escapeHtml(gt('gestorTrabalhadores.workTextPh', {}, locale))}" />
                     </div>
                   </div>
                   <div style="margin-top: 0.65rem; text-align: right;">
-                    <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-profissional" style="display: inline-flex; align-items: center; gap: 0.35rem; color: #0284c7; border-color: #0284c7;">
-                      <span>+ Adicionar Histórico Profissional (職歴追加)</span>
+                    <button type="button" class="btn btn-outline btn-sm" id="btn-adicionar-profissional" style="display: inline-flex; align-items: center; gap: 0.35rem; color: var(--color-primary); border-color: var(--color-primary);">
+                      <span>${escapeHtml(gt('gestorTrabalhadores.workAddBtn', {}, locale))}</span>
                     </button>
                   </div>
                 </div>
@@ -607,54 +529,49 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>💼</span>
-                    <span>7. Contrato & Remuneração</span>
-                    <span class="rirekisho-card-subtitle">(雇用形態・給与条件)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec7Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec7Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Trabalhista</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec7Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-contrato">Regime Contratual (雇用形態)</label>
+                    <label for="trab-contrato">${escapeHtml(gt('gestorTrabalhadores.fieldContractType', {}, locale))}</label>
                     <select id="trab-contrato">
-                      <option value="業務委託">業務委託 (Prestador PJ / Autônomo)</option>
-                      <option value="アルバイト">アルバイト (Arubaito / Horista)</option>
-                      <option value="パート">パート (Part-time)</option>
-                      <option value="派遣社員">派遣社員 (Trabalhador Haken)</option>
-                      <option value="契約社員">契約社員 (Contrato Determinado)</option>
-                      <option value="正社員">正社員 (Contrato Efetivo)</option>
+                      ${CONTRACTS.map(c => `<option value="${escapeHtml(c.value)}">${escapeHtml(c.label)}</option>`).join('')}
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="trab-cargo">Função / Posto de Trabalho (職種・配属)</label>
-                    <input type="text" id="trab-cargo" placeholder="Ex: Operador de Linha Industrial" />
+                    <label for="trab-cargo">${escapeHtml(gt('gestorTrabalhadores.fieldRole', {}, locale))}</label>
+                    <input type="text" id="trab-cargo" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldRolePh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-admissao">Data de Início / Admissão (入社日)</label>
+                    <label for="trab-admissao">${escapeHtml(gt('gestorTrabalhadores.fieldHireDate', {}, locale))}</label>
                     <input type="date" id="trab-admissao" />
                   </div>
                 </div>
 
                 <div class="form-grid-3" style="align-items: flex-end;">
                   <div class="form-group">
-                    <label for="trab-tipo-calculo">Modelo de Remuneração</label>
+                    <label for="trab-tipo-calculo">${escapeHtml(gt('gestorTrabalhadores.fieldPayModel', {}, locale))}</label>
                     <select id="trab-tipo-calculo">
-                      <option value="por_hora">Por Hora (時給)</option>
-                      <option value="fixo">Fixo por Dia (日給)</option>
+                      <option value="por_hora">${escapeHtml(gt('gestorTrabalhadores.payHourly', {}, locale))}</option>
+                      <option value="fixo">${escapeHtml(gt('gestorTrabalhadores.payDaily', {}, locale))}</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="trab-valor-base">Valor Base (¥)</label>
+                    <label for="trab-valor-base">${escapeHtml(gt('gestorTrabalhadores.fieldBaseValue', {}, locale))}</label>
                     <div class="input-addon-wrapper">
                       <span class="input-addon-prefix">¥</span>
                       <input type="number" id="trab-valor-base" step="1" min="0" placeholder="0" style="font-weight: 700; color: var(--color-success);" />
-                      <span class="input-addon-suffix" id="label-tipo-taxa">/hora</span>
+                      <span class="input-addon-suffix" id="label-tipo-taxa">${escapeHtml(gt('gestorTrabalhadores.rateHourFormSuffix', {}, locale))}</span>
                     </div>
                   </div>
                   <div class="form-group" style="padding-bottom: 0.5rem;">
                     <label class="checkbox-label">
                       <input type="checkbox" id="trab-ativo" checked />
-                      <span style="font-weight: 600; color: var(--color-text);">Trabalhador Ativo na Equipe (在籍中)</span>
+                      <span style="font-weight: 600; color: var(--color-text);">${escapeHtml(gt('gestorTrabalhadores.fieldActiveWorker', {}, locale))}</span>
                     </label>
                   </div>
                 </div>
@@ -665,38 +582,37 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🏦</span>
-                    <span>8. Conta Bancária para Pagamento</span>
-                    <span class="rirekisho-card-subtitle">(給与振込先口座情報)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec8Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec8Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Financeiro</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec8Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-banco-nome">Nome da Instituição (銀行名)</label>
-                    <input type="text" id="trab-banco-nome" placeholder="Ex: 三菱UFJ銀行, ゆうちょ銀行" />
+                    <label for="trab-banco-nome">${escapeHtml(gt('gestorTrabalhadores.fieldBankName', {}, locale))}</label>
+                    <input type="text" id="trab-banco-nome" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldBankNamePh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-banco-agencia">Agência / Código (支店名・店番)</label>
-                    <input type="text" id="trab-banco-agencia" placeholder="Ex: 名古屋支店 (001)" />
+                    <label for="trab-banco-agencia">${escapeHtml(gt('gestorTrabalhadores.fieldBankBranch', {}, locale))}</label>
+                    <input type="text" id="trab-banco-agencia" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldBankBranchPh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-banco-tipo">Tipo de Conta (預金種目)</label>
+                    <label for="trab-banco-tipo">${escapeHtml(gt('gestorTrabalhadores.fieldBankAccountType', {}, locale))}</label>
                     <select id="trab-banco-tipo">
-                      <option value="普通">普通 (Futsū - Conta Corrente Padrão)</option>
-                      <option value="当座">当座 (Tōza - Conta Operacional)</option>
+                      ${BANK_TYPES.map(b => `<option value="${escapeHtml(b.value)}">${escapeHtml(b.label)}</option>`).join('')}
                     </select>
                   </div>
                 </div>
 
                 <div class="form-grid-2">
                   <div class="form-group">
-                    <label for="trab-banco-conta">Número da Conta (口座番号 - 7 dígitos)</label>
-                    <input type="text" id="trab-banco-conta" placeholder="1234567" maxlength="8" style="font-family: monospace;" />
+                    <label for="trab-banco-conta">${escapeHtml(gt('gestorTrabalhadores.fieldBankAccountNo', {}, locale))}</label>
+                    <input type="text" id="trab-banco-conta" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldBankAccountNoPh', {}, locale))}" maxlength="8" style="font-family: monospace;" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-banco-titular">Nome do Titular em Katakana (口座名義・カタカナ)</label>
-                    <input type="text" id="trab-banco-titular" placeholder="シルバ カルロス" />
+                    <label for="trab-banco-titular">${escapeHtml(gt('gestorTrabalhadores.fieldBankHolder', {}, locale))}</label>
+                    <input type="text" id="trab-banco-titular" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldBankHolderPh', {}, locale))}" />
                   </div>
                 </div>
               </div>
@@ -706,49 +622,49 @@ export async function renderGestorTrabalhadores(app) {
                 <div class="rirekisho-card-header">
                   <h2 class="rirekisho-card-title">
                     <span>🚨</span>
-                    <span>9. Contato de Emergência no Japão & Observações</span>
-                    <span class="rirekisho-card-subtitle">(緊急連絡先・特記事項)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.sec9Title', {}, locale))}</span>
+                    <span class="rirekisho-card-subtitle">${escapeHtml(gt('gestorTrabalhadores.sec9Sub', {}, locale))}</span>
                   </h2>
-                  <span class="rirekisho-pill">Segurança</span>
+                  <span class="rirekisho-pill">${escapeHtml(gt('gestorTrabalhadores.sec9Pill', {}, locale))}</span>
                 </div>
 
                 <div class="form-grid-3" style="margin-bottom: 1rem;">
                   <div class="form-group">
-                    <label for="trab-emergencia-nome">Nome do Contato (氏名)</label>
-                    <input type="text" id="trab-emergencia-nome" placeholder="Nome de cônjuge, parente ou amigo" />
+                    <label for="trab-emergencia-nome">${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyName', {}, locale))}</label>
+                    <input type="text" id="trab-emergencia-nome" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyNamePh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-emergencia-parentesco">Parentesco (続柄)</label>
-                    <input type="text" id="trab-emergencia-parentesco" placeholder="Ex: Esposa, Irmão, Amigo..." />
+                    <label for="trab-emergencia-parentesco">${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyRelation', {}, locale))}</label>
+                    <input type="text" id="trab-emergencia-parentesco" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyRelationPh', {}, locale))}" />
                   </div>
                   <div class="form-group">
-                    <label for="trab-emergencia-telefone">Telefone de Emergência (緊急電話番号)</label>
-                    <input type="tel" id="trab-emergencia-telefone" placeholder="090-9999-8888" />
+                    <label for="trab-emergencia-telefone">${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyPhone', {}, locale))}</label>
+                    <input type="tel" id="trab-emergencia-telefone" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldEmergencyPhonePh', {}, locale))}" />
                   </div>
                 </div>
 
                 <div class="form-group">
-                  <label for="trab-observacoes">Observações Gerais / Experiência Prévia (特記事項・備考)</label>
-                  <textarea id="trab-observacoes" rows="3" placeholder="Histórico técnico, certificações industriais, restrições médicas ou anotações internas..."></textarea>
+                  <label for="trab-observacoes">${escapeHtml(gt('gestorTrabalhadores.fieldNotes', {}, locale))}</label>
+                  <textarea id="trab-observacoes" rows="3" placeholder="${escapeHtml(gt('gestorTrabalhadores.fieldNotesPh', {}, locale))}"></textarea>
                 </div>
               </div>
 
               <!-- Botões de Ação Inferiores -->
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.85rem; padding-top: 1rem; border-top: 1px solid var(--color-border); margin-bottom: 2rem; flex-wrap: wrap;">
                 <div>
-                  <button type="button" class="btn btn-outline" id="btn-excluir-trabalhador-form-bottom" style="display: none; align-items: center; gap: 0.45rem; border-color: #ef4444; color: #ef4444;" title="Excluir este cadastro de trabalhador">
-                    <span>🗑️ Excluir Trabalhador</span>
+                  <button type="button" class="btn btn-outline" id="btn-excluir-trabalhador-form-bottom" style="display: none; align-items: center; gap: 0.45rem; border-color: var(--color-error); color: var(--color-error);" title="${escapeHtml(gt('gestorTrabalhadores.deleteWorkerTitle', {}, locale))}">
+                    <span>🗑️ ${escapeHtml(gt('gestorTrabalhadores.deleteWorkerBtn', {}, locale))}</span>
                   </button>
                 </div>
                 <div style="display: flex; gap: 0.85rem; flex-wrap: wrap;">
-                  <button type="button" class="btn btn-outline btn-cancel-action" style="min-width: 120px;">Cancelar</button>
-                  <button type="button" class="btn btn-outline" id="btn-export-rirekisho-bottom" style="display: inline-flex; align-items: center; gap: 0.45rem; border-color: #0284c7; color: #0284c7;" title="Exportar Currículo Japonês (履歴書 JIS A4)">
+                  <button type="button" class="btn btn-outline btn-cancel-action" style="min-width: 120px;">${escapeHtml(gt('gestorTrabalhadores.cancel', {}, locale))}</button>
+                  <button type="button" class="btn btn-outline" id="btn-export-rirekisho-bottom" style="display: inline-flex; align-items: center; gap: 0.45rem; border-color: var(--color-primary); color: var(--color-primary);" title="${escapeHtml(gt('gestorTrabalhadores.exportRirekishoTitle', {}, locale))}">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                    <span>Exportar 履歴書 (PDF)</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.exportRirekishoBtn', {}, locale))}</span>
                   </button>
                   <button type="submit" class="btn btn-primary" id="btn-salvar-form" style="min-width: 180px; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                    <span>Salvar Ficha Cadastral</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.saveRecordBtn', {}, locale))}</span>
                   </button>
                 </div>
               </div>
@@ -757,36 +673,36 @@ export async function renderGestorTrabalhadores(app) {
           </div>
 
           <!-- ======================================================== -->
-          <!-- MODAL DE EXPORTAÇÃO DE CURRÍCULO JAPONÊS (履歴書 JIS A4)  -->
+          <!-- MODAL DE EXPORTAÇÃO DE CURRÍCULO JAPONÊS (JIS A4)        -->
           <!-- ======================================================== -->
-          <div id="modal-exportar-rirekisho" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 10000; align-items: center; justify-content: center; backdrop-filter: blur(4px); padding: 1rem;">
-            <div class="modal-content" style="width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; padding: 1.5rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); color: var(--color-text); box-shadow: var(--shadow-xl);">
+          <div id="modal-exportar-rirekisho" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 10000; align-items: center; justify-content: center; backdrop-filter: blur(12px) saturate(160%); -webkit-backdrop-filter: blur(12px) saturate(160%); padding: 1rem;">
+            <div class="modal-content" style="width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; padding: 1.5rem; background: var(--color-surface); backdrop-filter: blur(24px) saturate(190%); -webkit-backdrop-filter: blur(24px) saturate(190%); border: 1px solid var(--color-border); border-radius: var(--radius-xl); color: var(--color-text); box-shadow: var(--shadow-xl);">
 
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.75rem;">
                 <div>
-                  <div style="display: flex; align-items: center; gap: 0.5rem;">
+                  <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                     <h2 style="font-size: 1.25rem; font-weight: 700; margin: 0; color: var(--color-text);">
-                      📄 Exportar Currículo Japonês (履歴書 JIS規格 A4)
+                      📄 ${escapeHtml(gt('gestorTrabalhadores.modalRirTitle', {}, locale))}
                     </h2>
-                    <span style="background: var(--color-primary); color: #ffffff; font-size: 0.72rem; padding: 2px 8px; border-radius: 4px; font-weight: 700; letter-spacing: 0.05em;">2 Páginas A4</span>
+                    <span style="background: var(--color-primary); color: #ffffff; font-size: 0.72rem; padding: 2px 10px; border-radius: 999px; font-weight: 700; letter-spacing: 0.05em;">${escapeHtml(gt('gestorTrabalhadores.modalRirPagesBadge', {}, locale))}</span>
                   </div>
                   <p style="font-size: 0.82rem; color: var(--color-text-muted); margin-top: 0.25rem;">
-                    Gera o modelo oficial JIS de 2 páginas preenchido com dados cadastrais, licenças industriais e histórico profissional.
+                    ${escapeHtml(gt('gestorTrabalhadores.modalRirSubtitle', {}, locale))}
                   </p>
                 </div>
                 <button type="button" id="btn-fechar-modal-rirekisho" style="background: none; border: none; color: var(--color-text-muted); font-size: 1.25rem; cursor: pointer; padding: 0.25rem;">✕</button>
               </div>
 
               <!-- Opção de Tradução para Japonês Polido -->
-              <div style="background: var(--color-primary-50); border: 1.5px solid var(--color-primary-light); border-radius: var(--radius-md); padding: 1rem; margin-bottom: 1.25rem;">
+              <div style="background: var(--color-primary-50); border: 1.5px solid var(--color-primary-light); border-radius: var(--radius-lg); padding: 1rem; margin-bottom: 1.25rem;">
                 <label style="display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer;">
                   <input type="checkbox" id="chk-traduzir-japones" checked style="width: 1.15rem; height: 1.15rem; margin-top: 2px; accent-color: var(--color-primary);" />
                   <div>
                     <div style="font-weight: 700; color: var(--color-primary); font-size: 0.95rem;">
-                      Traduzir e formatar dados para Japonês Polido (ビジネス日本語・敬語)
+                      ${escapeHtml(gt('gestorTrabalhadores.modalRirTranslateTitle', {}, locale))}
                     </div>
                     <div style="font-size: 0.8rem; color: var(--color-text-secondary); margin-top: 0.25rem; line-height: 1.45;">
-                      Converte termos em português para padrão corporativo japonês: cargos técnicos, sufixos oficiais de licenças (修了/取得/合格), auto-apresentação formal (志望動機・自己PR) e cláusula padrão de desejos (貴社の規定に従います).
+                      ${escapeHtml(gt('gestorTrabalhadores.modalRirTranslateDesc', {}, locale))}
                     </div>
                   </div>
                 </label>
@@ -796,57 +712,57 @@ export async function renderGestorTrabalhadores(app) {
               <div style="display: flex; flex-direction: column; gap: 0.85rem;">
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Nome / 氏名</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirName', {}, locale))}</label>
                     <input type="text" id="modal-rir-nome" class="admin-field-input" style="width: 100%; font-size: 0.88rem;" />
                   </div>
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Furigana / ふりがな</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirFurigana', {}, locale))}</label>
                     <input type="text" id="modal-rir-furigana" class="admin-field-input" style="width: 100%; font-size: 0.88rem;" />
                   </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Cargo / 職種 (Tradução em Japonês)</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirCargo', {}, locale))}</label>
                     <input type="text" id="modal-rir-cargo" class="admin-field-input" style="width: 100%; font-size: 0.88rem;" />
                   </div>
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Tempo de Deslocamento (通勤時間)</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirCommute', {}, locale))}</label>
                     <div style="display: flex; align-items: center; gap: 0.45rem;">
                       <input type="number" id="modal-rir-comutacao-horas" value="0" min="0" max="12" class="admin-field-input" style="width: 65px; padding: 0.45rem; text-align: center; font-weight: 600;" />
-                      <span style="font-size: 0.82rem; color: var(--color-text-secondary); font-weight: 600;">h</span>
+                      <span style="font-size: 0.82rem; color: var(--color-text-secondary); font-weight: 600;">${escapeHtml(gt('gestorTrabalhadores.modalRirHourUnit', {}, locale))}</span>
                       <input type="number" id="modal-rir-comutacao-min" value="45" min="0" max="59" class="admin-field-input" style="width: 65px; padding: 0.45rem; text-align: center; font-weight: 600;" />
-                      <span style="font-size: 0.82rem; color: var(--color-text-secondary); font-weight: 600;">min</span>
+                      <span style="font-size: 0.82rem; color: var(--color-text-secondary); font-weight: 600;">${escapeHtml(gt('gestorTrabalhadores.modalRirMinUnit', {}, locale))}</span>
                     </div>
                   </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Dependentes (扶養家族数)</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirDependents', {}, locale))}</label>
                     <input type="number" id="modal-rir-dependentes" value="0" min="0" class="admin-field-input" style="width: 100%; font-size: 0.88rem;" />
                   </div>
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Possui Cônjuge (配偶者)</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirSpouse', {}, locale))}</label>
                     <select id="modal-rir-conjuge" class="admin-field-select" style="width: 100%; font-size: 0.88rem;">
-                      <option value="nao">Não (無)</option>
-                      <option value="sim">Sim (有)</option>
+                      <option value="nao">${escapeHtml(gt('gestorTrabalhadores.optNo', {}, locale))}</option>
+                      <option value="sim">${escapeHtml(gt('gestorTrabalhadores.optYes', {}, locale))}</option>
                     </select>
                   </div>
                   <div>
-                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">Sustento Cônjuge (扶養義務)</label>
+                    <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">${escapeHtml(gt('gestorTrabalhadores.modalRirSpouseSupport', {}, locale))}</label>
                     <select id="modal-rir-obrigacao" class="admin-field-select" style="width: 100%; font-size: 0.88rem;">
-                      <option value="nao">Não (無)</option>
-                      <option value="sim">Sim (有)</option>
+                      <option value="nao">${escapeHtml(gt('gestorTrabalhadores.optNo', {}, locale))}</option>
+                      <option value="sim">${escapeHtml(gt('gestorTrabalhadores.optYes', {}, locale))}</option>
                     </select>
                   </div>
                 </div>
 
                 <!-- Painel Informativo de Dados Reais de Histórico Escolar & Profissional -->
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--color-border); border-radius: 8px; padding: 0.75rem;">
+                <div style="background: var(--color-primary-50); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 0.75rem;">
                   <div style="font-size: 0.78rem; font-weight: 600; color: var(--color-text); margin-bottom: 0.35rem; display: flex; align-items: center; justify-content: space-between;">
-                    <span>Histórico Escolar & Profissional na Página 1 (学歴・職歴)</span>
-                    <span style="font-size: 0.72rem; color: #a855f7; font-weight: normal;">Padrão JIS</span>
+                    <span>${escapeHtml(gt('gestorTrabalhadores.modalRirHistoryTitle', {}, locale))}</span>
+                    <span style="font-size: 0.72rem; color: var(--color-primary); font-weight: normal;">${escapeHtml(gt('gestorTrabalhadores.modalRirHistoryBadge', {}, locale))}</span>
                   </div>
                   <div id="modal-rir-historico-preview" style="font-size: 0.82rem; color: var(--color-text-secondary); line-height: 1.45;">
                     <!-- Preenchido dinamicamente via JS com base nos dados individuais reais -->
@@ -854,16 +770,16 @@ export async function renderGestorTrabalhadores(app) {
                 </div>
 
                 <div>
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem; gap: 0.5rem; flex-wrap: wrap;">
                     <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600;">
-                      Motivação e Auto-Apresentação (志望の動機、特技、アピールポイントなど)
+                      ${escapeHtml(gt('gestorTrabalhadores.modalRirMotivation', {}, locale))}
                     </label>
                     <div style="display: flex; gap: 0.75rem;">
-                      <button type="button" id="btn-modal-gemini-ai" style="background: none; border: none; color: var(--color-primary); font-size: 0.78rem; font-weight: 600; cursor: pointer; text-decoration: underline;" title="Refinar com IA Gemini">
-                        ✨ Aprimorar com IA Gemini
+                      <button type="button" id="btn-modal-gemini-ai" style="background: none; border: none; color: var(--color-primary); font-size: 0.78rem; font-weight: 600; cursor: pointer; text-decoration: underline;">
+                        ${escapeHtml(gt('gestorTrabalhadores.modalRirAiBtn', {}, locale))}
                       </button>
                       <button type="button" id="btn-modal-regenerar-motivacao" style="background: none; border: none; color: var(--color-text-muted); font-size: 0.78rem; cursor: pointer; text-decoration: underline;">
-                        ↺ Restaurar Padrão Polido
+                        ${escapeHtml(gt('gestorTrabalhadores.modalRirResetBtn', {}, locale))}
                       </button>
                     </div>
                   </div>
@@ -873,7 +789,7 @@ export async function renderGestorTrabalhadores(app) {
 
                 <div>
                   <label style="font-size: 0.78rem; color: var(--color-text); font-weight: 600; display: block; margin-bottom: 0.3rem;">
-                    Desejos Pessoais sobre Trabalho (本人希望記入欄)
+                    ${escapeHtml(gt('gestorTrabalhadores.modalRirWishes', {}, locale))}
                   </label>
                   <input type="text" id="modal-rir-desejos" value="貴社の規定に従います。" class="admin-field-input" style="width: 100%; font-size: 0.88rem;" />
                 </div>
@@ -881,10 +797,10 @@ export async function renderGestorTrabalhadores(app) {
 
               <!-- Botões de Ação do Modal -->
               <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--color-border);">
-                <button type="button" class="btn btn-outline" id="btn-cancelar-modal-rirekisho">Cancelar</button>
+                <button type="button" class="btn btn-outline" id="btn-cancelar-modal-rirekisho">${escapeHtml(gt('gestorTrabalhadores.cancel', {}, locale))}</button>
                 <button type="button" class="btn btn-primary" id="btn-gerar-pdf-rirekisho" style="display: inline-flex; align-items: center; gap: 0.5rem; background: var(--color-primary); border-color: var(--color-primary); color: #ffffff; font-weight: 600;">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-                  <span>Visualizar & Imprimir / Salvar PDF (A4)</span>
+                  <span>${escapeHtml(gt('gestorTrabalhadores.modalRirGenerateBtn', {}, locale))}</span>
                 </button>
               </div>
 
@@ -896,7 +812,7 @@ export async function renderGestorTrabalhadores(app) {
     </div>
   `;
 
-  bindSidebarEvents();
+  bindSidebarEvents(() => renderGestorTrabalhadores(app));
 
   // Helper de renderização das linhas da tabela
   function renderWorkerRows(lista) {
@@ -905,13 +821,13 @@ export async function renderGestorTrabalhadores(app) {
         <tr>
           <td colspan="7" style="text-align: center; padding: 3rem 1.5rem; color: var(--color-text-secondary);">
             <div style="font-size: 2.2rem; margin-bottom: 0.5rem; opacity: 0.85;">📋</div>
-            <div style="font-size: 1.05rem; font-weight: 600; color: var(--color-text); margin-bottom: 0.25rem;">Nenhum trabalhador cadastrado</div>
+            <div style="font-size: 1.05rem; font-weight: 600; color: var(--color-text); margin-bottom: 0.25rem;">${escapeHtml(gt('gestorTrabalhadores.emptyTitle', {}, locale))}</div>
             <div style="font-size: 0.85rem; color: var(--color-text-secondary); max-width: 480px; margin: 0 auto 1.25rem;">
-              A lista de funcionários está limpa. Clique abaixo para cadastrar a primeira ficha cadastral oficial (履歴書・労働者名簿).
+              ${escapeHtml(gt('gestorTrabalhadores.emptyDesc', {}, locale))}
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="btn-empty-novo-trabalhador" style="display: inline-flex; align-items: center; gap: 0.4rem;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>Cadastrar Primeiro Trabalhador</span>
+              <span>${escapeHtml(gt('gestorTrabalhadores.emptyCta', {}, locale))}</span>
             </button>
           </td>
         </tr>
@@ -923,55 +839,59 @@ export async function renderGestorTrabalhadores(app) {
       if (t.validade_zairyu) {
         const expDate = new Date(t.validade_zairyu);
         const diffDays = Math.ceil((expDate - new Date()) / (1000 * 60 * 60 * 24));
+        const formattedExpiry = !isNaN(expDate.getTime()) ? expDate.toLocaleDateString(intlLocale) : t.validade_zairyu;
         if (diffDays < 0) {
-          visaStatus = `<span style="color: #ef4444; font-weight: 700; font-size: 0.75rem;">⚠️ EXPIRADO (${t.validade_zairyu})</span>`;
+          visaStatus = `<span style="color: var(--color-error); font-weight: 700; font-size: 0.75rem;">⚠️ ${escapeHtml(gt('gestorTrabalhadores.visaExpired', { date: formattedExpiry }, locale))}</span>`;
         } else if (diffDays <= 60) {
-          visaStatus = `<span style="color: #f59e0b; font-weight: 700; font-size: 0.75rem;">⚠️ Vence em ${diffDays}d</span>`;
+          visaStatus = `<span style="color: var(--color-warning); font-weight: 700; font-size: 0.75rem;">⚠️ ${escapeHtml(gt('gestorTrabalhadores.visaExpiresIn', { days: diffDays }, locale))}</span>`;
         } else {
-          visaStatus = `<span style="color: #10b981; font-size: 0.75rem;">Até ${t.validade_zairyu}</span>`;
+          visaStatus = `<span style="color: var(--color-success); font-size: 0.75rem;">${escapeHtml(gt('gestorTrabalhadores.visaUntil', { date: formattedExpiry }, locale))}</span>`;
         }
       }
 
       return `
-        <tr class="worker-row-clickable" data-worker-id="${t.id}" title="Clique para abrir a Ficha Cadastral de ${escapeHtml(t.nome_alfabeto)}">
+        <tr class="worker-row-clickable" data-worker-id="${t.id}" title="${escapeHtml(gt('gestorTrabalhadores.rowClickTitle', { name: t.nome_alfabeto }, locale))}">
           <td><span class="badge-worker-id">${escapeHtml(t.codigo_trabalhador)}</span></td>
           <td>
             <div style="font-weight: 600; color: var(--color-text);">${escapeHtml(t.nome_alfabeto)}</div>
             ${t.nome_kanji ? `<div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(t.nome_kanji)} ${t.nome_kana ? `(${escapeHtml(t.nome_kana)})` : ''}</div>` : ''}
             ${Array.isArray(t.qualificacoes_licencas) && t.qualificacoes_licencas.length > 0 ? `
               <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;">
-                ${t.qualificacoes_licencas.slice(0, 3).map(l => `<span class="badge-mini-licenca" title="${escapeHtml(l.nome_ja || '')} ${l.nome_pt ? `(${escapeHtml(l.nome_pt)})` : ''}">${escapeHtml((l.nome_ja || l.nome_pt || '').split(' ')[0])}</span>`).join('')}
-                ${t.qualificacoes_licencas.length > 3 ? `<span class="badge-mini-licenca" style="opacity: 0.7; background: rgba(148, 163, 184, 0.2); color: var(--color-text-secondary);">+${t.qualificacoes_licencas.length - 3}</span>` : ''}
+                ${t.qualificacoes_licencas.slice(0, 3).map(l => {
+                  const licLabel = formatLicenseLabel(l, locale);
+                  return `<span class="badge-mini-licenca" title="${escapeHtml(licLabel)}"><span class="lic-nome-full">${escapeHtml(licLabel)}</span><span class="lic-nome-short">${escapeHtml(licLabel.split(' ')[0])}</span></span>`;
+                }).join('')}
+                ${t.qualificacoes_licencas.length > 3 ? `<span class="badge-mini-licenca" style="background: var(--color-primary-50); color: var(--color-text-secondary); border: 1px solid var(--color-border);">+${t.qualificacoes_licencas.length - 3}</span>` : ''}
               </div>
             ` : ''}
           </td>
           <td>
-            <div style="font-size: 0.8rem; color: var(--color-text-secondary);">${escapeHtml(t.tipo_visto || 'Não inf.')}</div>
+            <div style="font-size: 0.8rem; color: var(--color-text-secondary);">${escapeHtml(formatVisaLabel(t.tipo_visto, locale))}</div>
             ${visaStatus}
           </td>
           <td>
-            <div style="font-size: 0.8rem; font-weight: 500;">${escapeHtml(t.tipo_contrato || '業務委託')}</div>
+            <div style="font-size: 0.8rem; font-weight: 500;">${escapeHtml(formatContractLabel(t.tipo_contrato, locale))}</div>
             <div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(t.cargo_funcao || '—')}</div>
           </td>
           <td class="col-num">
-            ${t.tipo_calculo === 'fixo' ? `¥${(t.valor_diario || 0).toLocaleString('ja-JP')}/dia` : `¥${(t.valor_hora || 0).toLocaleString('ja-JP')}/h`}
+            ${t.tipo_calculo === 'fixo' ? `¥${(t.valor_diario || 0).toLocaleString('ja-JP')}${escapeHtml(gt('gestorTrabalhadores.rateDaySuffix', {}, locale))}` : `¥${(t.valor_hora || 0).toLocaleString('ja-JP')}${escapeHtml(gt('gestorTrabalhadores.rateHourSuffix', {}, locale))}`}
           </td>
           <td style="font-size: 0.8rem; color: var(--color-text-secondary);">
             <div>${escapeHtml(t.telefone || '—')}</div>
-            <div style="font-size: 0.72rem; color: var(--color-text-light);">${escapeHtml(t.email || '')}</div>
+            <div style="font-size: 0.72rem; color: var(--color-text-muted);">${escapeHtml(t.email || '')}</div>
           </td>
           <td style="text-align: center;">
             <div style="display: flex; gap: 0.35rem; justify-content: center; align-items: center;">
-              <button type="button" class="btn btn-outline btn-rirekisho-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: #0284c7; color: #0284c7;" title="Exportar Currículo Japonês (履歴書 JIS A4)">
-                履歴書
+              <button type="button" class="btn btn-outline btn-rirekisho-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: var(--color-primary); color: var(--color-primary);" title="${escapeHtml(gt('gestorTrabalhadores.btnRirekishoTitle', {}, locale))}">
+                ${escapeHtml(gt('gestorTrabalhadores.btnRirekisho', {}, locale))}
               </button>
-              <button type="button" class="btn btn-outline btn-edit-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px;" title="Editar Ficha Cadastral">
-                Editar
+              <button type="button" class="btn btn-outline btn-edit-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px;" title="${escapeHtml(gt('gestorTrabalhadores.btnEditTitle', {}, locale))}">
+                ${escapeHtml(gt('gestorTrabalhadores.btnEdit', {}, locale))}
               </button>
-              <button type="button" class="btn btn-outline btn-timesheet-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: var(--color-primary); color: var(--color-primary);" title="Ver e Apontar Horas">
-                Horas
+              <button type="button" class="btn btn-outline btn-timesheet-worker" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: var(--color-primary); color: var(--color-primary);" title="${escapeHtml(gt('gestorTrabalhadores.btnHoursTitle', {}, locale))}">
+                ${escapeHtml(gt('gestorTrabalhadores.btnHours', {}, locale))}
               </button>
-              <button type="button" class="btn btn-outline btn-delete-worker" data-id="${t.id}" data-name="${escapeHtml(t.nome_alfabeto)}" style="font-size: 0.75rem; padding: 3px 6px; border-color: #ef4444; color: #ef4444;" title="Excluir Trabalhador (削除)">
+              <button type="button" class="btn btn-outline btn-delete-worker" data-id="${t.id}" data-name="${escapeHtml(t.nome_alfabeto)}" style="font-size: 0.75rem; padding: 3px 6px; border-color: var(--color-error); color: var(--color-error);" title="${escapeHtml(gt('gestorTrabalhadores.btnDeleteTitle', {}, locale))}">
                 🗑️
               </button>
             </div>
@@ -1005,7 +925,9 @@ export async function renderGestorTrabalhadores(app) {
 
   function renderLicencasAdicionadas() {
     if (badgeContadorLic) {
-      badgeContadorLic.textContent = `${trabalhadorLicencas.length} qualificação${trabalhadorLicencas.length === 1 ? '' : 'ões'}`;
+      badgeContadorLic.textContent = trabalhadorLicencas.length === 1
+        ? gt('gestorTrabalhadores.licCountOne', {}, locale)
+        : gt('gestorTrabalhadores.licCountMany', { count: trabalhadorLicencas.length }, locale);
     }
 
     if (!containerLicencas) return;
@@ -1014,54 +936,57 @@ export async function renderGestorTrabalhadores(app) {
       containerLicencas.innerHTML = `
         <div style="text-align: center; padding: 1.5rem; background: var(--color-bg); border: 1px dashed var(--color-border); border-radius: 8px; color: var(--color-text-secondary); font-size: 0.85rem;">
           <span style="font-size: 1.3rem; display: block; margin-bottom: 0.25rem;">📋</span>
-          Nenhuma qualificação ou licença adicionada ainda. Utilize os seletores acima para adicionar certificações como <strong>Tamagake</strong>, <strong>Kuren</strong>, <strong>Solda</strong>, <strong>Carro/Moto</strong> ou personalizadas.
+          ${gt('gestorTrabalhadores.licEmptyText', {}, locale)}
         </div>
       `;
       return;
     }
 
-    containerLicencas.innerHTML = trabalhadorLicencas.map((lic) => `
+    containerLicencas.innerHTML = trabalhadorLicencas.map((lic) => {
+      const catLabel = formatLicenseCategoryName(lic, locale);
+      const licTitle = formatLicenseLabel(lic, locale);
+      return `
       <div class="licenca-item-card" data-lic-id="${lic.id}">
         <div class="licenca-item-header">
           <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
             <span class="${lic.personalizado ? 'badge-licenca-custom' : 'badge-licenca-cat'}">
-              ${escapeHtml(lic.categoria_icon || '📜')} ${escapeHtml(lic.categoria_nome || 'Licença')}
+              ${escapeHtml(lic.categoria_icon || '📜')} ${escapeHtml(catLabel)}
             </span>
-            <strong style="color: var(--color-text); font-size: 0.92rem;">${escapeHtml(lic.nome_ja || '')}</strong>
-            ${lic.nome_pt ? `<span style="color: var(--color-text-muted); font-size: 0.82rem;">(${escapeHtml(lic.nome_pt)})</span>` : ''}
+            <strong style="color: var(--color-text); font-size: 0.92rem;">${escapeHtml(licTitle)}</strong>
           </div>
-          <button type="button" class="btn-remove-licenca" data-lic-id="${lic.id}" title="Remover esta qualificação da ficha">
-            ✕ Excluir
+          <button type="button" class="btn-remove-licenca" data-lic-id="${lic.id}" title="${escapeHtml(gt('gestorTrabalhadores.licRemoveTitle', {}, locale))}">
+            ${escapeHtml(gt('gestorTrabalhadores.licRemoveBtn', {}, locale))}
           </button>
         </div>
 
         <div class="form-grid-5" style="margin-top: 0.5rem; gap: 0.65rem;">
           <div class="form-group" style="margin: 0;">
-            <label style="color: var(--color-text-secondary); font-weight: 500;">Data de Obtenção (取得年月)</label>
+            <label style="color: var(--color-text-secondary); font-weight: 500;">${escapeHtml(gt('gestorTrabalhadores.licObtainedDate', {}, locale))}</label>
             <input type="date" class="lic-input-data" data-lic-id="${lic.id}" value="${escapeHtml(lic.data_obtencao || '')}" />
           </div>
           <div class="form-group" style="margin: 0;">
-            <label style="color: var(--color-text-secondary); font-weight: 500;">Nº Registro (修了証番号)</label>
-            <input type="text" class="lic-input-registro" data-lic-id="${lic.id}" placeholder="Ex: 第123456号" value="${escapeHtml(lic.numero_registro || '')}" style="font-family: monospace;" />
+            <label style="color: var(--color-text-secondary); font-weight: 500;">${escapeHtml(gt('gestorTrabalhadores.licRegNumber', {}, locale))}</label>
+            <input type="text" class="lic-input-registro" data-lic-id="${lic.id}" placeholder="${escapeHtml(gt('gestorTrabalhadores.licRegNumberPh', {}, locale))}" value="${escapeHtml(lic.numero_registro || '')}" style="font-family: monospace;" />
           </div>
           <div class="form-group" style="margin: 0;">
-            <label style="color: var(--color-primary); font-weight: 600;">Complemento / Nível (補足・等級)</label>
-            <input type="text" class="lic-input-complemento" data-lic-id="${lic.id}" placeholder="Ex: JIS SA-3F, TN-P, 1級, N2" value="${escapeHtml(lic.complemento || '')}" style="border-color: var(--color-primary);" />
+            <label style="color: var(--color-primary); font-weight: 600;">${escapeHtml(gt('gestorTrabalhadores.licComplement', {}, locale))}</label>
+            <input type="text" class="lic-input-complemento" data-lic-id="${lic.id}" placeholder="${escapeHtml(gt('gestorTrabalhadores.licComplementPh', {}, locale))}" value="${escapeHtml(lic.complemento || '')}" style="border-color: var(--color-primary);" />
           </div>
           <div class="form-group" style="margin: 0;">
-            <label style="color: var(--color-text-secondary); font-weight: 500;">Órgão Emissor (交付機関)</label>
-            <input type="text" class="lic-input-orgao" data-lic-id="${lic.id}" placeholder="Ex: 愛知労働局長登録 / コマツ" value="${escapeHtml(lic.orgao_emissor || '')}" />
+            <label style="color: var(--color-text-secondary); font-weight: 500;">${escapeHtml(gt('gestorTrabalhadores.licIssuer', {}, locale))}</label>
+            <input type="text" class="lic-input-orgao" data-lic-id="${lic.id}" placeholder="${escapeHtml(gt('gestorTrabalhadores.licIssuerPh', {}, locale))}" value="${escapeHtml(lic.orgao_emissor || '')}" />
           </div>
           <div class="form-group" style="margin: 0;">
-            <label style="color: var(--color-text-secondary); font-weight: 500;">Validade (有効期限)</label>
+            <label style="color: var(--color-text-secondary); font-weight: 500;">${escapeHtml(gt('gestorTrabalhadores.licExpiry', {}, locale))}</label>
             <input type="date" class="lic-input-validade" data-lic-id="${lic.id}" value="${escapeHtml(lic.validade || '')}" />
           </div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
-  // --- GERENCIADOR DE HISTÓRICO ESCOLAR (学歴) E PROFISSIONAL (職歴) ---
+  // --- GERENCIADOR DE HISTÓRICO ESCOLAR E PROFISSIONAL ---
   let trabalhadorHistoricoEscolar = [];
   let trabalhadorHistoricoProfissional = [];
 
@@ -1070,27 +995,37 @@ export async function renderGestorTrabalhadores(app) {
   const btnAddEscolar = document.getElementById('btn-adicionar-escolar');
   const btnAddProfissional = document.getElementById('btn-adicionar-profissional');
 
+  function formatHistoryDate(item) {
+    if (locale === 'jp') {
+      return `${item.ano ? escapeHtml(String(item.ano)) + '年' : ''} ${item.mes ? escapeHtml(String(item.mes)) + '月' : ''}`.trim();
+    }
+    if (item.ano && item.mes) {
+      return `${escapeHtml(String(item.ano))}/${escapeHtml(String(item.mes).padStart(2, '0'))}`;
+    }
+    return item.ano ? escapeHtml(String(item.ano)) : (item.mes ? escapeHtml(String(item.mes)) : '');
+  }
+
   function renderHistoricoEscolar() {
     if (!containerEscolar) return;
     if (trabalhadorHistoricoEscolar.length === 0) {
       containerEscolar.innerHTML = `
         <div style="text-align: center; padding: 0.85rem; background: var(--color-bg); border: 1px dashed var(--color-border); border-radius: 8px; color: var(--color-text-secondary); font-size: 0.82rem;">
-          Nenhum histórico escolar cadastrado. <em>(A seção permanecerá em branco na impressão da 履歴書)</em>
+          ${gt('gestorTrabalhadores.eduEmpty', {}, locale)}
         </div>
       `;
       return;
     }
 
     containerEscolar.innerHTML = trabalhadorHistoricoEscolar.map((item, idx) => `
-      <div class="historico-item-card" data-idx="${idx}" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.85rem; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 6px; margin-bottom: 0.5rem;">
+      <div class="historico-item-card" data-idx="${idx}" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.85rem; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: 0.5rem;">
         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; flex: 1;">
-          <span style="font-family: monospace; font-weight: 700; color: #c084fc; font-size: 0.85rem;">
-            ${item.ano ? escapeHtml(String(item.ano)) + '年' : ''} ${item.mes ? escapeHtml(String(item.mes)) + '月' : ''}
+          <span style="font-family: monospace; font-weight: 700; color: var(--color-primary); font-size: 0.85rem;">
+            ${formatHistoryDate(item)}
           </span>
           <span style="color: var(--color-text); font-weight: 500; font-size: 0.85rem;">${escapeHtml(item.texto || '')}</span>
         </div>
-        <button type="button" class="btn-remove-escolar" data-idx="${idx}" style="background: none; border: none; color: #ef4444; font-size: 0.8rem; cursor: pointer; padding: 2px 6px;">
-          ✕ Excluir
+        <button type="button" class="btn-remove-escolar" data-idx="${idx}" style="background: none; border: none; color: var(--color-error); font-size: 0.8rem; cursor: pointer; padding: 2px 6px;">
+          ${escapeHtml(gt('gestorTrabalhadores.licRemoveBtn', {}, locale))}
         </button>
       </div>
     `).join('');
@@ -1101,22 +1036,22 @@ export async function renderGestorTrabalhadores(app) {
     if (trabalhadorHistoricoProfissional.length === 0) {
       containerProfissional.innerHTML = `
         <div style="text-align: center; padding: 0.85rem; background: var(--color-bg); border: 1px dashed var(--color-border); border-radius: 8px; color: var(--color-text-secondary); font-size: 0.82rem;">
-          Nenhum histórico profissional cadastrado. <em>(A seção permanecerá em branco na impressão da 履歴書)</em>
+          ${gt('gestorTrabalhadores.workEmpty', {}, locale)}
         </div>
       `;
       return;
     }
 
     containerProfissional.innerHTML = trabalhadorHistoricoProfissional.map((item, idx) => `
-      <div class="historico-item-card" data-idx="${idx}" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.85rem; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 6px; margin-bottom: 0.5rem;">
+      <div class="historico-item-card" data-idx="${idx}" style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.85rem; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: 0.5rem;">
         <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; flex: 1;">
-          <span style="font-family: monospace; font-weight: 700; color: #38bdf8; font-size: 0.85rem;">
-            ${item.ano ? escapeHtml(String(item.ano)) + '年' : ''} ${item.mes ? escapeHtml(String(item.mes)) + '月' : ''}
+          <span style="font-family: monospace; font-weight: 700; color: var(--color-primary); font-size: 0.85rem;">
+            ${formatHistoryDate(item)}
           </span>
           <span style="color: var(--color-text); font-weight: 500; font-size: 0.85rem;">${escapeHtml(item.texto || '')}</span>
         </div>
-        <button type="button" class="btn-remove-profissional" data-idx="${idx}" style="background: none; border: none; color: #ef4444; font-size: 0.8rem; cursor: pointer; padding: 2px 6px;">
-          ✕ Excluir
+        <button type="button" class="btn-remove-profissional" data-idx="${idx}" style="background: none; border: none; color: var(--color-error); font-size: 0.8rem; cursor: pointer; padding: 2px 6px;">
+          ${escapeHtml(gt('gestorTrabalhadores.licRemoveBtn', {}, locale))}
         </button>
       </div>
     `).join('');
@@ -1129,7 +1064,7 @@ export async function renderGestorTrabalhadores(app) {
     const texto = document.getElementById('input-escolar-texto')?.value?.trim();
 
     if (!texto && !ano) {
-      alert('Por favor, informe ao menos o Ano ou a Instituição/Formação Escolar.');
+      alert(gt('gestorTrabalhadores.alertEduRequired', {}, locale));
       return;
     }
 
@@ -1162,7 +1097,7 @@ export async function renderGestorTrabalhadores(app) {
     const texto = document.getElementById('input-profissional-texto')?.value?.trim();
 
     if (!texto && !ano) {
-      alert('Por favor, informe ao menos o Ano ou a Empresa/Cargo.');
+      alert(gt('gestorTrabalhadores.alertWorkRequired', {}, locale));
       return;
     }
 
@@ -1239,7 +1174,7 @@ export async function renderGestorTrabalhadores(app) {
     if (trabGenero) trabGenero.value = 'Masculino';
 
     const trabNacionalidade = document.getElementById('trab-nacionalidade');
-    if (trabNacionalidade) trabNacionalidade.value = 'Brasil';
+    if (trabNacionalidade) trabNacionalidade.value = gt('gestorTrabalhadores.fieldNationalityDefault', {}, locale);
 
     const trabContrato = document.getElementById('trab-contrato');
     if (trabContrato) trabContrato.value = '業務委託';
@@ -1254,7 +1189,7 @@ export async function renderGestorTrabalhadores(app) {
     if (trabAtivo) trabAtivo.checked = true;
 
     const lbl = document.getElementById('label-tipo-taxa');
-    if (lbl) lbl.textContent = '/hora';
+    if (lbl) lbl.textContent = gt('gestorTrabalhadores.rateHourFormSuffix', {}, locale);
 
     trabalhadorLicencas = [];
     renderLicencasAdicionadas();
@@ -1279,10 +1214,10 @@ export async function renderGestorTrabalhadores(app) {
       if (btnDelTopo) btnDelTopo.style.display = 'inline-flex';
       if (btnDelBottom) btnDelBottom.style.display = 'inline-flex';
 
-      formTitle.textContent = `Editar Trabalhador: ${worker.codigo_trabalhador} — ${worker.nome_alfabeto || ''}`;
-      formBadge.textContent = '履歴書編集';
+      formTitle.textContent = gt('gestorTrabalhadores.formEditTitle', { code: worker.codigo_trabalhador, name: worker.nome_alfabeto || '' }, locale);
+      formBadge.textContent = gt('gestorTrabalhadores.formEditBadge', {}, locale);
       formBadge.className = 'badge-role-gestor';
-      formSubtitle.textContent = `Edição dos dados cadastrais e fiscais no padrão japonês (ID: ${worker.codigo_trabalhador})`;
+      formSubtitle.textContent = gt('gestorTrabalhadores.formEditSubtitle', { code: worker.codigo_trabalhador }, locale);
 
       document.getElementById('trab-id').value = worker.id || '';
       const trabCod = document.getElementById('trab-codigo');
@@ -1295,16 +1230,20 @@ export async function renderGestorTrabalhadores(app) {
       document.getElementById('trab-nome-kana').value = worker.nome_kana || '';
       document.getElementById('trab-nascimento').value = worker.data_nascimento || '';
       document.getElementById('trab-genero').value = worker.genero || 'Masculino';
-      document.getElementById('trab-nacionalidade').value = worker.nacionalidade || 'Brasil';
+      document.getElementById('trab-nacionalidade').value = worker.nacionalidade || gt('gestorTrabalhadores.fieldNationalityDefault', {}, locale);
 
       document.getElementById('trab-cep').value = worker.cep || '';
-      document.getElementById('trab-provincia').value = worker.provincia || '';
+      const matchedProv = PROVINCIAS_JAPAO_DATA.find(p =>
+        p.value === worker.provincia ||
+        (worker.provincia && (p.jp === worker.provincia || p.pt === worker.provincia || worker.provincia.startsWith(p.jp)))
+      );
+      document.getElementById('trab-provincia').value = matchedProv ? matchedProv.value : (worker.provincia || '');
       document.getElementById('trab-cidade').value = worker.cidade_bairro || '';
       document.getElementById('trab-endereco').value = worker.endereco_numero || '';
       document.getElementById('trab-telefone').value = worker.telefone || '';
       document.getElementById('trab-email').value = worker.email || '';
 
-      document.getElementById('trab-visto').value = worker.tipo_visto || '';
+      document.getElementById('trab-visto').value = resolveVisaOptionValue(worker.tipo_visto) || '';
       document.getElementById('trab-zairyu').value = worker.numero_zairyu || '';
       document.getElementById('trab-validade-zairyu').value = worker.validade_zairyu || '';
       document.getElementById('trab-mynumber').value = worker.my_number || '';
@@ -1329,7 +1268,7 @@ export async function renderGestorTrabalhadores(app) {
       document.getElementById('trab-observacoes').value = worker.observacoes || '';
 
       const lbl = document.getElementById('label-tipo-taxa');
-      if (lbl) lbl.textContent = worker.tipo_calculo === 'fixo' ? '/dia' : '/hora';
+      if (lbl) lbl.textContent = worker.tipo_calculo === 'fixo' ? gt('gestorTrabalhadores.rateDayFormSuffix', {}, locale) : gt('gestorTrabalhadores.rateHourFormSuffix', {}, locale);
 
       trabalhadorLicencas = Array.isArray(worker.qualificacoes_licencas)
         ? JSON.parse(JSON.stringify(worker.qualificacoes_licencas))
@@ -1346,11 +1285,15 @@ export async function renderGestorTrabalhadores(app) {
         : [];
       renderHistoricoProfissional();
 
+      if (worker.id) {
+        window.history.replaceState(null, '', `#/gestor-trabalhadores?editar=${encodeURIComponent(worker.id)}`);
+      }
+
     } else {
-      formTitle.textContent = 'Cadastrar Novo Trabalhador (履歴書)';
-      formBadge.textContent = '新規登録';
+      formTitle.textContent = gt('gestorTrabalhadores.formCreateTitle', {}, locale);
+      formBadge.textContent = gt('gestorTrabalhadores.formCreateBadge', {}, locale);
       formBadge.className = 'badge-role-gestor';
-      formSubtitle.textContent = 'Ficha cadastral completa baseada no padrão de contratação japonês (履歴書・雇用管理)';
+      formSubtitle.textContent = gt('gestorTrabalhadores.formCreateSubtitle', {}, locale);
 
       if (btnDelTopo) btnDelTopo.style.display = 'none';
       if (btnDelBottom) btnDelBottom.style.display = 'none';
@@ -1360,15 +1303,14 @@ export async function renderGestorTrabalhadores(app) {
       trabalhadorHistoricoProfissional = [];
       renderHistoricoProfissional();
 
-      // Garante que o URL não retenha parâmetros de edição
-      window.history.replaceState(null, '', '#/gestor-trabalhadores');
+      window.history.replaceState(null, '', '#/gestor-trabalhadores?novo=1');
     }
 
     // Reset dos seletores de licenças
     if (selCategoriaLic) selCategoriaLic.value = '';
     if (selPresetLic) {
       selPresetLic.disabled = true;
-      selPresetLic.innerHTML = '<option value="">Selecione a categoria primeiro</option>';
+      selPresetLic.innerHTML = `<option value="">${escapeHtml(gt('gestorTrabalhadores.selectCategoryFirst', {}, locale))}</option>`;
     }
     if (wrapCustomLic) wrapCustomLic.style.display = 'none';
     if (wrapSelectLic) wrapSelectLic.style.display = 'block';
@@ -1407,11 +1349,11 @@ export async function renderGestorTrabalhadores(app) {
   });
 
   document.getElementById('btn-limpar-todos-trabalhadores')?.addEventListener('click', async () => {
-    if (confirm(`Atenção: Deseja realmente excluir TODOS os ${trabalhadores.length} trabalhadores cadastrados?\n\nEsta ação apagará permanentemente as fichas cadastrais e todas as folhas de ponto/horas associadas.`)) {
+    if (confirm(gt('gestorTrabalhadores.confirmDeleteAll', { count: trabalhadores.length }, locale))) {
       const btnLimpar = document.getElementById('btn-limpar-todos-trabalhadores');
       if (btnLimpar) {
         btnLimpar.disabled = true;
-        btnLimpar.textContent = 'Excluindo todos...';
+        btnLimpar.textContent = gt('gestorTrabalhadores.deletingAll', {}, locale);
       }
       await limparTodosTrabalhadores(user.id, supabase);
       renderGestorTrabalhadores(app);
@@ -1439,7 +1381,7 @@ export async function renderGestorTrabalhadores(app) {
   // Alterna label do valor base (por hora ou por dia)
   document.getElementById('trab-tipo-calculo')?.addEventListener('change', (e) => {
     const lbl = document.getElementById('label-tipo-taxa');
-    if (lbl) lbl.textContent = e.target.value === 'fixo' ? '/dia' : '/hora';
+    if (lbl) lbl.textContent = e.target.value === 'fixo' ? gt('gestorTrabalhadores.rateDayFormSuffix', {}, locale) : gt('gestorTrabalhadores.rateHourFormSuffix', {}, locale);
   });
 
   // Mudança de categoria no seletor de licenças
@@ -1453,21 +1395,21 @@ export async function renderGestorTrabalhadores(app) {
       if (wrapCustomLic) wrapCustomLic.style.display = 'none';
       if (wrapSelectLic) wrapSelectLic.style.display = 'block';
       if (btnAddLic) btnAddLic.style.display = 'inline-block';
-      const catObj = CATEGORIAS_LICENCAS.find(c => c.id === val);
+      const catObj = LICENSE_CATS.find(c => c.id === val);
       if (catObj && catObj.licencas && catObj.licencas.length > 0) {
         selPresetLic.disabled = false;
-        selPresetLic.innerHTML = `<option value="">Selecione uma licença (${catObj.licencas.length} opções)</option>` +
-          catObj.licencas.map((l, idx) => `<option value="${idx}">${escapeHtml(l.nome_ja)} — ${escapeHtml(l.nome_pt)}</option>`).join('');
+        selPresetLic.innerHTML = `<option value="">${escapeHtml(gt('gestorTrabalhadores.selectLicenseCount', { count: catObj.licencas.length }, locale))}</option>` +
+          catObj.licencas.map((l, idx) => `<option value="${idx}">${escapeHtml(l.label)}</option>`).join('');
       } else {
         selPresetLic.disabled = true;
-        selPresetLic.innerHTML = '<option value="">Nenhuma licença nesta categoria</option>';
+        selPresetLic.innerHTML = `<option value="">${escapeHtml(gt('gestorTrabalhadores.noLicensesInCat', {}, locale))}</option>`;
       }
     } else {
       if (wrapCustomLic) wrapCustomLic.style.display = 'none';
       if (wrapSelectLic) wrapSelectLic.style.display = 'block';
       if (btnAddLic) btnAddLic.style.display = 'inline-block';
       selPresetLic.disabled = true;
-      selPresetLic.innerHTML = '<option value="">Selecione a categoria primeiro</option>';
+      selPresetLic.innerHTML = `<option value="">${escapeHtml(gt('gestorTrabalhadores.selectCategoryFirst', {}, locale))}</option>`;
     }
   });
 
@@ -1477,25 +1419,25 @@ export async function renderGestorTrabalhadores(app) {
     const licIdx = selPresetLic?.value;
 
     if (!catVal) {
-      alert('Por favor, selecione primeiro a Categoria da Licença (ex: Cargas, Solda, Veículos...).');
+      alert(gt('gestorTrabalhadores.alertSelectCategory', {}, locale));
       selCategoriaLic?.focus();
       return;
     }
 
     if (licIdx === '' || licIdx === undefined || isNaN(parseInt(licIdx))) {
-      alert('Por favor, selecione a Qualificação / Curso desejado na lista suspensa.');
+      alert(gt('gestorTrabalhadores.alertSelectLicense', {}, locale));
       selPresetLic?.focus();
       return;
     }
 
-    const catObj = CATEGORIAS_LICENCAS.find(c => c.id === catVal);
+    const catObj = LICENSE_CATS.find(c => c.id === catVal);
     if (!catObj) return;
     const item = catObj.licencas[parseInt(licIdx)];
     if (!item) return;
 
     // Evita duplicatas da mesma licença
     if (trabalhadorLicencas.some(l => l.nome_ja === item.nome_ja)) {
-      alert(`A qualificação "${item.nome_ja}" já foi adicionada para este trabalhador.`);
+      alert(gt('gestorTrabalhadores.alertDuplicateLicense', { name: item.label }, locale));
       return;
     }
 
@@ -1503,8 +1445,9 @@ export async function renderGestorTrabalhadores(app) {
 
     trabalhadorLicencas.push({
       id: newLicId,
+      lic_id: item.id,
       categoria_id: catObj.id,
-      categoria_nome: catObj.nome.split(' (')[0] || catObj.nome,
+      categoria_nome: catObj.nome,
       categoria_icon: catObj.icon,
       nome_ja: item.nome_ja,
       nome_pt: item.nome_pt,
@@ -1525,7 +1468,7 @@ export async function renderGestorTrabalhadores(app) {
     const newCard = containerLicencas?.querySelector(`[data-lic-id="${newLicId}"]`);
     if (newCard) {
       newCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      newCard.style.boxShadow = '0 0 0 2px #38bdf8';
+      newCard.style.boxShadow = '0 0 0 2px var(--color-primary)';
       setTimeout(() => { newCard.style.boxShadow = ''; }, 1500);
     }
   });
@@ -1536,7 +1479,7 @@ export async function renderGestorTrabalhadores(app) {
     const nomePt = document.getElementById('custom-licenca-nome-pt')?.value.trim();
 
     if (!nomeJa && !nomePt) {
-      alert('Informe o nome da qualificação/licença (em japonês ou português).');
+      alert(gt('gestorTrabalhadores.alertCustomLicenseRequired', {}, locale));
       return;
     }
 
@@ -1545,7 +1488,7 @@ export async function renderGestorTrabalhadores(app) {
     trabalhadorLicencas.push({
       id: newLicId,
       categoria_id: 'personalizado',
-      categoria_nome: 'Personalizada',
+      categoria_nome: gt('gestorTrabalhadores.customCategoryName', {}, locale),
       categoria_icon: '✏️',
       nome_ja: nomeJa || nomePt,
       nome_pt: nomePt || nomeJa,
@@ -1564,14 +1507,14 @@ export async function renderGestorTrabalhadores(app) {
     wrapSelectLic.style.display = 'block';
     if (btnAddLic) btnAddLic.style.display = 'inline-flex';
     selPresetLic.disabled = true;
-    selPresetLic.innerHTML = '<option value="">Selecione a categoria primeiro</option>';
+    selPresetLic.innerHTML = `<option value="">${escapeHtml(gt('gestorTrabalhadores.selectCategoryFirst', {}, locale))}</option>`;
 
     renderLicencasAdicionadas();
 
     const newCard = containerLicencas?.querySelector(`[data-lic-id="${newLicId}"]`);
     if (newCard) {
       newCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      newCard.style.boxShadow = '0 0 0 2px #fbbf24';
+      newCard.style.boxShadow = '0 0 0 2px var(--color-warning)';
       setTimeout(() => { newCard.style.boxShadow = ''; }, 1500);
     }
   });
@@ -1615,7 +1558,7 @@ export async function renderGestorTrabalhadores(app) {
       closeFormView();
       renderGestorTrabalhadores(app);
     } catch (err) {
-      alert('Erro ao excluir trabalhador: ' + (err.message || err));
+      alert(gt('gestorTrabalhadores.alertDeleteError', {}, locale) + (err.message || err));
     }
   }
 
@@ -1627,8 +1570,8 @@ export async function renderGestorTrabalhadores(app) {
       e.stopPropagation();
       const id = btnDelete.dataset.id;
       const worker = trabalhadores.find(t => t.id === id);
-      const nome = worker ? worker.nome_alfabeto : (btnDelete.dataset.name || 'este trabalhador');
-      if (confirm(`Tem certeza que deseja excluir o cadastro de "${nome}"?\n\nEsta ação removerá a ficha cadastral e todos os registros de horas associados.`)) {
+      const nome = worker ? worker.nome_alfabeto : (btnDelete.dataset.name || '');
+      if (confirm(gt('gestorTrabalhadores.confirmDeleteOne', { name: nome }, locale))) {
         await executarExclusaoTrabalhador(id);
       }
       return;
@@ -1679,7 +1622,7 @@ export async function renderGestorTrabalhadores(app) {
       nome_kana: document.getElementById('trab-nome-kana')?.value?.trim() || '',
       data_nascimento: document.getElementById('trab-nascimento')?.value || '',
       genero: document.getElementById('trab-genero')?.value || 'Masculino',
-      nacionalidade: document.getElementById('trab-nacionalidade')?.value || 'Brasil',
+      nacionalidade: document.getElementById('trab-nacionalidade')?.value || gt('gestorTrabalhadores.fieldNationalityDefault', {}, locale),
       cep: document.getElementById('trab-cep')?.value?.trim() || '',
       provincia: document.getElementById('trab-provincia')?.value || '',
       cidade_bairro: document.getElementById('trab-cidade')?.value?.trim() || '',
@@ -1727,7 +1670,7 @@ export async function renderGestorTrabalhadores(app) {
     modalRirComutacaoM.value = '45';
 
     const parentesco = (worker.contato_emergencia_parentesco || '').toLowerCase();
-    const temConj = parentesco.includes('esposa') || parentesco.includes('marido') || parentesco.includes('cônjuge') || parentesco.includes('妻') || parentesco.includes('夫');
+    const temConj = parentesco.includes('esposa') || parentesco.includes('esposo') || parentesco.includes('marido') || parentesco.includes('cônjuge') || parentesco.includes('cónyuge') || parentesco.includes('conyuge') || parentesco.includes('wife') || parentesco.includes('husband') || parentesco.includes('spouse') || parentesco.includes('pareja') || parentesco.includes('配偶者') || parentesco.includes('妻') || parentesco.includes('夫');
     modalRirDependentes.value = temConj ? '1' : '0';
     modalRirConjuge.value = temConj ? 'sim' : 'nao';
     if (modalRirObrigacao) modalRirObrigacao.value = temConj ? 'sim' : 'nao';
@@ -1739,18 +1682,18 @@ export async function renderGestorTrabalhadores(app) {
 
       if (escolares.length === 0 && profissionais.length === 0) {
         previewHistorico.innerHTML = `
-          <div style="color: #94a3b8; display: flex; align-items: center; gap: 0.4rem;">
+          <div style="color: var(--color-text-secondary); display: flex; align-items: center; gap: 0.4rem;">
             <span>ℹ️</span>
-            <span>Nenhum histórico escolar ou profissional cadastrado. <strong>As 15 linhas serão impressas limpas/em branco</strong> (nenhum dado fictício é inserido).</span>
+            <span>${gt('gestorTrabalhadores.modalRirHistoryEmpty', {}, locale)}</span>
           </div>
         `;
       } else {
         const partes = [];
-        if (escolares.length > 0) partes.push(`<strong>${escolares.length}</strong> escolar(es)`);
-        if (profissionais.length > 0) partes.push(`<strong>${profissionais.length}</strong> profissional(is)`);
+        if (escolares.length > 0) partes.push(gt('gestorTrabalhadores.modalRirHistoryEduCount', { count: escolares.length }, locale));
+        if (profissionais.length > 0) partes.push(gt('gestorTrabalhadores.modalRirHistoryWorkCount', { count: profissionais.length }, locale));
         previewHistorico.innerHTML = `
-          <div style="color: #38bdf8;">
-            ✓ Dados reais que serão impressos na tabela: ${partes.join(' e ')}.
+          <div style="color: var(--color-primary);">
+            ${gt('gestorTrabalhadores.modalRirHistoryFilled', { parts: partes.join(gt('gestorTrabalhadores.modalRirHistoryAnd', {}, locale)) }, locale)}
           </div>
         `;
       }
@@ -1806,7 +1749,7 @@ export async function renderGestorTrabalhadores(app) {
     if (!activeRirekishoWorker) return;
     if (modalGeminiStatus) {
       modalGeminiStatus.style.display = 'block';
-      modalGeminiStatus.textContent = '⏳ Conectando à IA Gemini para refinamento em Keigo (ビジネス敬語)...';
+      modalGeminiStatus.textContent = gt('gestorTrabalhadores.geminiLoading', {}, locale);
     }
     const res = await traduzirComGemini(activeRirekishoWorker);
     if (res) {
@@ -1814,12 +1757,12 @@ export async function renderGestorTrabalhadores(app) {
       if (res.motivacaoPolida) modalRirMotivacao.value = res.motivacaoPolida;
       if (res.desejosPessoais) modalRirDesejos.value = res.desejosPessoais;
       if (modalGeminiStatus) {
-        modalGeminiStatus.textContent = '✨ Texto refinado com sucesso pela IA Gemini!';
+        modalGeminiStatus.textContent = gt('gestorTrabalhadores.geminiSuccess', {}, locale);
         setTimeout(() => { modalGeminiStatus.style.display = 'none'; }, 3000);
       }
     } else {
       if (modalGeminiStatus) {
-        modalGeminiStatus.textContent = 'ℹ️ Dicionário padrão de Keigo aplicado com sucesso (sem chave Gemini configurada).';
+        modalGeminiStatus.textContent = gt('gestorTrabalhadores.geminiFallback', {}, locale);
         setTimeout(() => { modalGeminiStatus.style.display = 'none'; }, 3500);
       }
     }
@@ -1840,7 +1783,7 @@ export async function renderGestorTrabalhadores(app) {
     try {
       printWin = window.open('about:blank', '_blank');
       if (printWin) {
-        printWin.document.write('<!DOCTYPE html><html><head><title>Carregando 履歴書...</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0f172a;color:#f8fafc;"><div style="text-align:center;"><div style="font-size:24px;margin-bottom:12px;">⏳</div><div style="font-size:16px;font-weight:600;">Gerando Currículo Japonês (履歴書 JIS)...</div></div></body></html>');
+        printWin.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(gt('gestorTrabalhadores.popupLoadingTitle', {}, locale))}</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0f172a;color:#f8fafc;"><div style="text-align:center;"><div style="font-size:24px;margin-bottom:12px;">⏳</div><div style="font-size:16px;font-weight:600;">${escapeHtml(gt('gestorTrabalhadores.popupLoadingMsg', {}, locale))}</div></div></body></html>`);
         printWin.document.close();
       }
     } catch (e) { }
@@ -1873,12 +1816,19 @@ export async function renderGestorTrabalhadores(app) {
   });
 
   // Salvar Ficha Cadastral
+  function setSaveButtonLabel(btn, text) {
+    if (!btn) return;
+    const span = btn.querySelector('span');
+    if (span) span.textContent = text;
+    else btn.textContent = text;
+  }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const saveBtn = document.getElementById('btn-salvar-form');
     const saveBtnTop = document.getElementById('btn-salvar-topo');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Salvando...'; }
-    if (saveBtnTop) { saveBtnTop.disabled = true; saveBtnTop.textContent = 'Salvando...'; }
+    if (saveBtn) { saveBtn.disabled = true; setSaveButtonLabel(saveBtn, gt('gestorTrabalhadores.savingBtn', {}, locale)); }
+    if (saveBtnTop) { saveBtnTop.disabled = true; setSaveButtonLabel(saveBtnTop, gt('gestorTrabalhadores.savingBtn', {}, locale)); }
     formError.style.display = 'none';
     formSuccess.style.display = 'none';
 
@@ -1886,8 +1836,8 @@ export async function renderGestorTrabalhadores(app) {
 
     // TRAVA ANTI-FRAUDE: Bloqueia novo cadastro no plano gratuito se atingiu a cota de 5 trabalhadores
     if (!id && !statusPlano.isPro && trabalhadores.length >= statusPlano.limite) {
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Salvar Ficha Cadastral'; }
-      if (saveBtnTop) { saveBtnTop.disabled = false; saveBtnTop.textContent = 'Salvar Ficha Cadastral'; }
+      if (saveBtn) { saveBtn.disabled = false; setSaveButtonLabel(saveBtn, gt('gestorTrabalhadores.saveRecordBtn', {}, locale)); }
+      if (saveBtnTop) { saveBtnTop.disabled = false; setSaveButtonLabel(saveBtnTop, gt('gestorTrabalhadores.saveRecordBtn', {}, locale)); }
       openModalAtivacao({
         motivo: 'limite_atingido',
         onSucesso: () => renderGestorTrabalhadores(app)
@@ -1909,7 +1859,7 @@ export async function renderGestorTrabalhadores(app) {
       nome_kana: document.getElementById('trab-nome-kana').value.trim() || null,
       data_nascimento: document.getElementById('trab-nascimento').value || null,
       genero: document.getElementById('trab-genero').value,
-      nacionalidade: document.getElementById('trab-nacionalidade').value.trim() || 'Brasil',
+      nacionalidade: document.getElementById('trab-nacionalidade').value.trim() || gt('gestorTrabalhadores.fieldNationalityDefault', {}, locale),
 
       cep: document.getElementById('trab-cep').value.trim() || null,
       provincia: document.getElementById('trab-provincia').value || null,
@@ -2001,7 +1951,7 @@ export async function renderGestorTrabalhadores(app) {
       }
       setStoredTrabalhadores(list, user.id);
 
-      formSuccess.textContent = 'Ficha cadastral salva com sucesso!';
+      formSuccess.textContent = gt('gestorTrabalhadores.saveSuccess', {}, locale);
       formSuccess.style.display = 'block';
 
       setTimeout(() => {
@@ -2025,7 +1975,7 @@ export async function renderGestorTrabalhadores(app) {
       }
       setStoredTrabalhadores(list, user.id);
 
-      formSuccess.textContent = 'Ficha cadastral salva com sucesso!';
+      formSuccess.textContent = gt('gestorTrabalhadores.saveSuccess', {}, locale);
       formSuccess.style.display = 'block';
 
       setTimeout(() => {
@@ -2033,8 +1983,8 @@ export async function renderGestorTrabalhadores(app) {
         renderGestorTrabalhadores(app);
       }, 500);
     } finally {
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Salvar Ficha Cadastral'; }
-      if (saveBtnTop) { saveBtnTop.disabled = false; saveBtnTop.textContent = 'Salvar Ficha Cadastral'; }
+      if (saveBtn) { saveBtn.disabled = false; setSaveButtonLabel(saveBtn, gt('gestorTrabalhadores.saveRecordBtn', {}, locale)); }
+      if (saveBtnTop) { saveBtnTop.disabled = false; setSaveButtonLabel(saveBtnTop, gt('gestorTrabalhadores.saveRecordBtn', {}, locale)); }
     }
   });
 
@@ -2043,8 +1993,8 @@ export async function renderGestorTrabalhadores(app) {
     const id = document.getElementById('trab-id')?.value;
     if (!id) return;
     const worker = trabalhadores.find(t => t.id === id);
-    const nome = worker ? worker.nome_alfabeto : 'este trabalhador';
-    if (confirm(`Tem certeza que deseja excluir o cadastro de "${nome}"?\n\nEsta ação removerá a ficha cadastral e todos os registros de horas associados.`)) {
+    const nome = worker ? worker.nome_alfabeto : '';
+    if (confirm(gt('gestorTrabalhadores.confirmDeleteOne', { name: nome }, locale))) {
       await executarExclusaoTrabalhador(id);
     }
   };
@@ -2063,7 +2013,9 @@ export async function renderGestorTrabalhadores(app) {
       const matchLic = Array.isArray(t.qualificacoes_licencas) && t.qualificacoes_licencas.some(l =>
         (l.nome_ja || '').toLowerCase().includes(q) ||
         (l.nome_pt || '').toLowerCase().includes(q) ||
-        (l.categoria_nome || '').toLowerCase().includes(q)
+        (l.categoria_nome || '').toLowerCase().includes(q) ||
+        formatLicenseLabel(l, locale).toLowerCase().includes(q) ||
+        formatLicenseCategoryName(l, locale).toLowerCase().includes(q)
       );
 
       const matchText = (t.codigo_trabalhador || '').toLowerCase().includes(q) ||
@@ -2071,6 +2023,7 @@ export async function renderGestorTrabalhadores(app) {
         (t.nome_kanji || '').toLowerCase().includes(q) ||
         (t.numero_zairyu || '').toLowerCase().includes(q) ||
         (t.tipo_visto || '').toLowerCase().includes(q) ||
+        formatVisaLabel(t.tipo_visto, locale).toLowerCase().includes(q) ||
         matchLic;
 
       const matchStatus = st === 'todos' ||

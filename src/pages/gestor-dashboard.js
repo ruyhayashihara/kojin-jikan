@@ -7,18 +7,53 @@ import { prepararDadosRirekisho } from '../rirekisho-translator.js';
 import { imprimirRirekisho } from '../rirekisho-pdf.js';
 import { obterStatusPlano, isUsuarioAdmin } from '../licencas-service.js';
 import { openModalAtivacao } from '../modal-ativacao.js';
+import { getLocale, LOCALE_META, formatCurrency, MONTHS_FULL, renderLangSwitcher, t } from '../i18n.js';
 
-const MESES_NOME = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const LEGACY_CONTRACT_KEYS = {
+  '業務委託': 'mockData.contractContractor',
+  '派遣社員': 'mockData.contractDispatch',
+  '正社員': 'mockData.contractPermanent',
+  '契約社員': 'mockData.contractFixedTerm',
+};
 
-function formatHours(dec) {
-  if (dec === null || dec === undefined || isNaN(dec) || dec <= 0) return '0h';
+const LEGACY_VISA_KEYS = {
+  '永住者 (Permanente)': 'mockData.visaPermanent',
+  '永住者': 'mockData.visaPermanent',
+  '定住者 (Residente Longa Permanência)': 'mockData.visaLongTerm',
+  '定住者': 'mockData.visaLongTerm',
+  '日本人の配偶者等 (Cônjuge de Japonês)': 'mockData.visaSpouse',
+  '日本人の配偶者等': 'mockData.visaSpouse',
+  '特定技能 (Habilidades Específicas)': 'mockData.visaSpecifiedSkilled',
+  '特定技能': 'mockData.visaSpecifiedSkilled',
+  '技術・人文知識・国際業務': 'mockData.visaEngineer',
+};
+
+function localizeContract(val, locale) {
+  if (!val) return t('gestorDashboard.defaultContract', {}, locale);
+  const key = LEGACY_CONTRACT_KEYS[val];
+  return key ? t(key, {}, locale) : val;
+}
+
+function localizeVisa(val, locale) {
+  if (!val) return t('gestorDashboard.notInformed', {}, locale);
+  const key = LEGACY_VISA_KEYS[val];
+  return key ? t(key, {}, locale) : val;
+}
+
+function formatHours(dec, locale = getLocale()) {
+  if (dec === null || dec === undefined || isNaN(dec) || dec <= 0) {
+    return `<span class="month-full">${t('gestorDashboard.hoursUnitFull', { n: 0 }, locale)}</span><span class="month-short">${t('gestorDashboard.hoursUnitShort', { n: 0 }, locale)}</span>`;
+  }
   const num = parseFloat(Number(dec).toFixed(2));
-  return `${num}h`;
+  return `<span class="month-full">${t('gestorDashboard.hoursUnitFull', { n: num }, locale)}</span><span class="month-short">${t('gestorDashboard.hoursUnitShort', { n: num }, locale)}</span>`;
 }
 
 export async function renderGestorDashboard(app) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) { navigate('/login?role=gestor'); return; }
+
+  const locale = getLocale();
+  const MESES_NOME = MONTHS_FULL[locale] || MONTHS_FULL.pt;
 
   // Garante role ativa de gestor
   sessionStorage.setItem('keiro_active_role', 'gestor');
@@ -95,19 +130,20 @@ export async function renderGestorDashboard(app) {
           <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
             <div>
               <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
-                <h1>Painel do Gestor</h1>
-                <span class="badge-role-gestor">管理者</span>
+                <h1>${t('gestorDashboard.title', {}, locale)}</h1>
+                <span class="badge-role-gestor">${t('roleBadgeGestor', {}, locale)}</span>
               </div>
-              <p>${MESES_NOME[currentMonth - 1]} ${currentYear} — Gestão de Equipe & Folha de Ponto (チーム管理)</p>
+              <p>${locale === 'jp' ? `${currentYear}年 ${MESES_NOME[currentMonth - 1]}` : `${MESES_NOME[currentMonth - 1]} ${currentYear}`} — ${t('gestorDashboard.subtitle', {}, locale)}</p>
             </div>
-            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-              <button type="button" class="btn btn-primary" id="btn-dash-novo-trabalhador" style="display: inline-flex; align-items: center; gap: 0.4rem; ${statusPlano.atingiuLimite && !statusPlano.isPro ? 'background: #dc2626; border-color: #ef4444;' : ''}">
+            <div class="dashboard-header-actions">
+              ${renderLangSwitcher({ extraClass: 'dashboard-lang-switcher-desktop' })}
+              <button type="button" class="btn btn-primary" id="btn-dash-novo-trabalhador" style="display: inline-flex; align-items: center; gap: 0.4rem; ${statusPlano.atingiuLimite && !statusPlano.isPro ? 'background: var(--color-error); border-color: var(--color-error); color: #ffffff;' : ''}">
                 ${statusPlano.atingiuLimite && !statusPlano.isPro ? '🔒' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'}
-                <span>Cadastrar Trabalhador</span>
+                <span>${t('sidebar.nav.gestorTrabalhadores', {}, locale)}</span>
               </button>
               <a href="#/registro-horas" class="btn btn-outline" style="display: inline-flex; align-items: center; gap: 0.4rem;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>Apontar Horas</span>
+                <span>${t('sidebar.nav.apontamentoHoras', {}, locale)}</span>
               </a>
             </div>
           </div>
@@ -123,17 +159,19 @@ export async function renderGestorDashboard(app) {
                   <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                     <span class="plan-card-title">${escapeHtml(statusPlano.nomePlano)}</span>
                     <span class="${statusPlano.isPro ? 'badge-plan-pro' : (statusPlano.atingiuLimite ? 'badge-plan-limit' : 'badge-plan-free')}">
-                      ${statusPlano.isAdmin ? '👑 Acesso Total Administrador' : (statusPlano.isPro ? 'Acesso Completo Ativado' : `${statusPlano.totalCadastrados} / ${statusPlano.limite} cadastros utilizados`)}
+                      ${statusPlano.isAdmin ? t('gestorDashboard.planAdminBadge', {}, locale) : (statusPlano.isPro ? t('gestorDashboard.planProActiveBadge', {}, locale) : t('gestorDashboard.planUsedQuota', { used: statusPlano.totalCadastrados, limit: statusPlano.limite }, locale))}
                     </span>
                   </div>
                   <div class="plan-card-desc">
                     ${statusPlano.isAdmin
-                      ? `<strong style="color: var(--color-primary);">Conta de Administrador do Sistema</strong> — Acesso total e cadastros ilimitados sem necessidade de chave.`
+                      ? `<strong style="color: var(--color-primary);">${t('gestorDashboard.planAdminRole', {}, locale)}</strong> — ${t('gestorDashboard.planAdminDesc', {}, locale)}`
                       : (statusPlano.isPro
-                        ? `Chave exclusiva anti-fraude vinculada: <code class="plan-code-badge">${escapeHtml(statusPlano.chaveCodigo || 'PRO')}</code>`
+                        ? `${t('gestorDashboard.planProKeyDesc', {}, locale)} <code class="plan-code-badge">${escapeHtml(statusPlano.chaveCodigo || 'PRO')}</code>`
                         : (statusPlano.atingiuLimite
-                          ? `<strong style="color: var(--color-danger);">Limite gratuito de 5 cadastros atingido.</strong> Desbloqueie cadastros ilimitados com sua chave única.`
-                          : `Plano básico gratuito com cota de até 5 cadastros (${statusPlano.restantes} restante${statusPlano.restantes === 1 ? '' : 's'}).`))}
+                          ? `<strong style="color: var(--color-error);">${t('gestorDashboard.planLimitReachedTitle', { limit: statusPlano.limite }, locale)}</strong> ${t('gestorDashboard.planLimitReachedDesc', {}, locale)}`
+                          : (statusPlano.restantes === 1
+                            ? t('gestorDashboard.planFreeQuotaDescOne', { limit: statusPlano.limite, remaining: statusPlano.restantes }, locale)
+                            : t('gestorDashboard.planFreeQuotaDesc', { limit: statusPlano.limite, remaining: statusPlano.restantes }, locale))))}
                   </div>
                 </div>
               </div>
@@ -142,44 +180,44 @@ export async function renderGestorDashboard(app) {
                 ${statusPlano.isPro ? `
                   ${isUsuarioAdmin(user) ? `
                     <a href="#/admin-licencas" class="btn btn-outline" style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.35rem;">
-                      <span>⚙️ Painel de Licenças</span>
+                      <span>⚙️ ${t('sidebar.nav.adminLicencas', {}, locale)}</span>
                     </a>
                   ` : `
                     <span class="badge-plan-pro" style="font-size: 0.82rem; padding: 0.35rem 0.75rem;">
-                      <span>✓ Plano PRO Ativo</span>
+                      <span>${t('gestorDashboard.planProActiveBtn', {}, locale)}</span>
                     </span>
                   `}
                 ` : `
                   <button type="button" class="btn ${statusPlano.atingiuLimite ? 'btn-danger' : 'btn-primary'}" id="btn-ativar-plano-dash" style="font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem;">
-                    <span>🔑 Inserir Chave de Liberação</span>
+                    <span>${t('gestorDashboard.activateKeyBtn', {}, locale)}</span>
                   </button>
                 `}
               </div>
             </div>
 
             ${!statusPlano.isPro ? `
-              <div class="plan-progress-track" style="width: 100%;">
-                <div style="width: ${statusPlano.percentualUso}%; height: 100%; background: ${statusPlano.atingiuLimite ? 'var(--color-danger)' : (statusPlano.percentualUso > 60 ? 'var(--color-warning)' : 'var(--color-primary)')}; transition: width 0.3s ease;"></div>
+              <div class="plan-progress-track" style="width: 100%; border-radius: 999px; overflow: hidden;">
+                <div style="width: ${statusPlano.percentualUso}%; height: 100%; border-radius: 999px; background: ${statusPlano.atingiuLimite ? 'var(--color-error)' : (statusPlano.percentualUso > 60 ? 'var(--color-warning)' : 'var(--color-primary)')}; transition: width 0.3s ease;"></div>
               </div>
             ` : ''}
           </div>
 
           ${alertasVisto.length > 0 ? `
-          <div class="card" style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.3); margin-bottom: 1.5rem; padding: 1rem 1.25rem;">
-            <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: #ef4444; margin-bottom: 0.5rem; font-size: 0.95rem;">
+          <div class="card" style="background: var(--color-error-bg); border: 1px solid var(--color-error-border); border-radius: var(--radius-xl); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); margin-bottom: 1.5rem; padding: 1rem 1.25rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--color-error); margin-bottom: 0.5rem; font-size: 0.95rem;">
               <span>⚠️</span>
-              <span>Atenção: Validade de Visto (在留カード期限警告)</span>
+              <span>${t('gestorDashboard.visaAlertTitle', {}, locale)}</span>
             </div>
             <div style="font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 0.75rem;">
-              Há trabalhadores com visto de permanência expirado ou com vencimento nos próximos 60 dias:
+              ${t('gestorDashboard.visaAlertDesc', {}, locale)}
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 0.6rem;">
               ${alertasVisto.map(a => `
-                <div style="background: var(--color-surface); border: 1px solid ${a.vencido ? '#ef4444' : '#f59e0b'}; padding: 0.4rem 0.75rem; border-radius: 6px; font-size: 0.82rem; display: flex; align-items: center; gap: 0.5rem;">
+                <div style="background: var(--color-surface); border: 1px solid ${a.vencido ? 'var(--color-error-border)' : 'var(--color-warning-border)'}; padding: 0.4rem 0.75rem; border-radius: var(--radius-md); font-size: 0.82rem; display: flex; align-items: center; gap: 0.5rem;">
                   <span class="badge-worker-id">${escapeHtml(a.codigo)}</span>
                   <strong>${escapeHtml(a.nome)}</strong>
-                  <span style="color: ${a.vencido ? '#f87171' : '#fbbf24'}; font-weight: 600;">
-                    ${a.vencido ? `VENCIDO (${Math.abs(a.diasRestantes)}d)` : `Vence em ${a.diasRestantes} dias (${a.validade})`}
+                  <span style="color: ${a.vencido ? 'var(--color-error)' : 'var(--color-warning)'}; font-weight: 600;">
+                    ${a.vencido ? t('gestorDashboard.visaExpiredShort', { days: Math.abs(a.diasRestantes) }, locale) : t('gestorDashboard.visaExpiresDetail', { days: a.diasRestantes, date: a.validade }, locale)}
                   </span>
                 </div>
               `).join('')}
@@ -193,57 +231,57 @@ export async function renderGestorDashboard(app) {
               <div class="bento-icon bento-icon-blue">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
               </div>
-              <div class="bento-label">Equipe Cadastrada</div>
+              <div class="bento-label">${t('gestorDashboard.activeWorkers', {}, locale)}</div>
               <div class="bento-value">${totalTrabalhadores}</div>
-              <div class="bento-sub">${trabalhadoresAtivos} ativos no momento</div>
+              <div class="bento-sub">${t('gestorDashboard.activeWorkersSub', { n: trabalhadoresAtivos }, locale)}</div>
             </div>
 
             <div class="bento-card">
               <div class="bento-icon bento-icon-indigo">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               </div>
-              <div class="bento-label">Horas Equipe (Mês)</div>
-              <div class="bento-value">${formatHours(totalHorasEquipe)}</div>
-              <div class="bento-sub">${MESES_NOME[currentMonth - 1]} ${currentYear}</div>
+              <div class="bento-label">${t('gestorDashboard.totalHoursMonth', {}, locale)}</div>
+              <div class="bento-value">${formatHours(totalHorasEquipe, locale)}</div>
+              <div class="bento-sub">${locale === 'jp' ? `${currentYear}年 ${MESES_NOME[currentMonth - 1]}` : `${MESES_NOME[currentMonth - 1]} ${currentYear}`}</div>
             </div>
 
             <div class="bento-card">
               <div class="bento-icon bento-icon-green">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
               </div>
-              <div class="bento-label">Previsão Folha Bruta</div>
-              <div class="bento-value">¥${Math.round(totalFolhaEstimada).toLocaleString('ja-JP')}</div>
-              <div class="bento-sub">Estimativa do mês em curso</div>
+              <div class="bento-label">${t('gestorDashboard.grossPayrollForecast', {}, locale)}</div>
+              <div class="bento-value">${formatCurrency(Math.round(totalFolhaEstimada), locale)}</div>
+              <div class="bento-sub">${t('gestorDashboard.grossPayrollSub', {}, locale)}</div>
             </div>
 
             <div class="bento-card ${alertasVisto.length > 0 ? 'bento-card-red' : ''}">
               <div class="bento-icon ${alertasVisto.length > 0 ? 'bento-icon-red' : 'bento-icon-emerald'}">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="7" y1="16" x2="12" y2="16"/></svg>
               </div>
-              <div class="bento-label">Alertas de Visto</div>
-              <div class="bento-value" style="${alertasVisto.length > 0 ? 'color: #ef4444;' : ''}">${alertasVisto.length}</div>
-              <div class="bento-sub">${alertasVisto.length > 0 ? 'Requer atenção imediata' : 'Documentação regular'}</div>
+              <div class="bento-label">${t('gestorDashboard.pendingAlerts', {}, locale)}</div>
+              <div class="bento-value" style="${alertasVisto.length > 0 ? 'color: var(--color-error);' : ''}">${alertasVisto.length}</div>
+              <div class="bento-sub">${alertasVisto.length > 0 ? t('gestorDashboard.attentionNeeded', {}, locale) : t('gestorDashboard.docsRegular', {}, locale)}</div>
             </div>
           </div>
 
           <!-- Tabela de Visão Rápida dos Trabalhadores -->
           <div class="card" style="margin-top: 1.5rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
-              <h2 class="section-title" style="margin: 0;">Trabalhadores Cadastrados (従業員一覧)</h2>
-              <a href="#/gestor-trabalhadores" style="font-size: 0.85rem; color: #3b82f6; text-decoration: none; font-weight: 600;">
-                Ver todos os registros →
+              <h2 class="section-title" style="margin: 0;">${t('gestorDashboard.teamOverview', {}, locale)}</h2>
+              <a href="#/gestor-trabalhadores" style="font-size: 0.85rem; color: var(--color-primary); text-decoration: none; font-weight: 600;">
+                ${t('gestorDashboard.manageAll', {}, locale)} →
               </a>
             </div>
 
             ${trabalhadores.length === 0 ? `
               <div style="text-align: center; padding: 2.5rem 1rem; color: var(--color-text-secondary);">
                 <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">👥</div>
-                <div style="font-size: 1.1rem; font-weight: 600; color: var(--color-text); margin-bottom: 0.5rem;">Nenhum trabalhador cadastrado ainda</div>
+                <div style="font-size: 1.1rem; font-weight: 600; color: var(--color-text); margin-bottom: 0.5rem;">${t('gestorDashboard.noWorkers', {}, locale)}</div>
                 <p style="font-size: 0.85rem; max-width: 480px; margin: 0 auto 1.5rem auto;">
-                  Cadastre prestadores ou funcionários com ID exclusivo e dados da ficha cadastral japonesa (履歴書) para administrar horas e pagamentos.
+                  ${t('gestorDashboard.noWorkersDesc', {}, locale)}
                 </p>
                 <a href="#/gestor-trabalhadores" class="btn btn-primary">
-                  + Cadastrar Primeiro Trabalhador
+                  ${t('gestorDashboard.registerFirstWorker', {}, locale)}
                 </a>
               </div>
             ` : `
@@ -251,43 +289,43 @@ export async function renderGestorDashboard(app) {
                 <table class="summary-table" style="width: 100%;">
                   <thead>
                     <tr>
-                      <th style="width: 100px;">ID</th>
-                      <th>Nome / 氏名</th>
-                      <th>Contrato & Função</th>
-                      <th class="col-num">Taxa Base</th>
-                      <th class="col-num">Horas (${MESES_NOME[currentMonth - 1].slice(0, 3)})</th>
-                      <th>Visto / Zairyu</th>
-                      <th style="text-align: center; width: 140px;">Ações</th>
+                      <th style="width: 100px;">${t('gestorDashboard.colId', {}, locale)}</th>
+                      <th>${t('gestorDashboard.colName', {}, locale)}</th>
+                      <th>${t('gestorDashboard.colRole', {}, locale)}</th>
+                      <th class="col-num">${t('gestorDashboard.colRate', {}, locale)}</th>
+                      <th class="col-num">${t('gestorDashboard.colHours', { month: MESES_NOME[currentMonth - 1] }, locale)}</th>
+                      <th>${t('gestorDashboard.colVisa', {}, locale)}</th>
+                      <th style="text-align: center; width: 140px;">${t('gestorDashboard.colActions', {}, locale)}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${trabalhadores.slice(0, 10).map(t => {
-                      const h = horasPorTrabalhador[t.id] || 0;
+                    ${trabalhadores.slice(0, 10).map(w => {
+                      const h = horasPorTrabalhador[w.id] || 0;
                       return `
-                        <tr class="worker-row-clickable" data-worker-id="${t.id}" title="Clique para abrir a Ficha Cadastral de ${escapeHtml(t.nome_alfabeto)}">
-                          <td><span class="badge-worker-id">${escapeHtml(t.codigo_trabalhador)}</span></td>
+                        <tr class="worker-row-clickable" data-worker-id="${w.id}" title="${t('gestorDashboard.openProfileTitle', { name: escapeHtml(w.nome_alfabeto) }, locale)}">
+                          <td><span class="badge-worker-id">${escapeHtml(w.codigo_trabalhador)}</span></td>
                           <td>
-                            <strong>${escapeHtml(t.nome_alfabeto)}</strong>
-                            ${t.nome_kanji ? `<div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(t.nome_kanji)} ${t.nome_kana ? `(${escapeHtml(t.nome_kana)})` : ''}</div>` : ''}
+                            <strong>${escapeHtml(w.nome_alfabeto)}</strong>
+                            ${w.nome_kanji ? `<div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(w.nome_kanji)} ${w.nome_kana ? `(${escapeHtml(w.nome_kana)})` : ''}</div>` : ''}
                           </td>
                           <td>
-                            <div style="font-size: 0.82rem; font-weight: 500;">${escapeHtml(t.tipo_contrato || '業務委託')}</div>
-                            <div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(t.cargo_funcao || 'Prestador de Serviço')}</div>
+                            <div style="font-size: 0.82rem; font-weight: 500;">${escapeHtml(localizeContract(w.tipo_contrato, locale))}</div>
+                            <div style="font-size: 0.75rem; color: var(--color-text-secondary);">${escapeHtml(w.cargo_funcao || t('gestorDashboard.defaultRole', {}, locale))}</div>
                           </td>
-                          <td class="col-num">¥${(t.valor_hora || 0).toLocaleString('ja-JP')}/h</td>
-                          <td class="col-num" style="font-weight: 600;">${formatHours(h)}</td>
+                          <td class="col-num">${t('gestorDashboard.ratePerHour', { rate: formatCurrency(w.valor_hora || 0, locale) }, locale)}</td>
+                          <td class="col-num" style="font-weight: 600;">${formatHours(h, locale)}</td>
                           <td>
-                            <span style="font-size: 0.8rem; background: var(--color-surface); border: 1px solid var(--color-border); padding: 2px 6px; border-radius: 4px; color: var(--color-text-secondary);">
-                              ${escapeHtml(t.tipo_visto || 'Não inf.')}
+                            <span style="font-size: 0.8rem; background: var(--color-surface); border: 1px solid var(--color-border); padding: 2px 8px; border-radius: 999px; color: var(--color-text-secondary);">
+                              ${escapeHtml(localizeVisa(w.tipo_visto, locale))}
                             </span>
                           </td>
                           <td style="text-align: center;">
                             <div style="display: flex; gap: 0.35rem; justify-content: center;">
-                              <button type="button" class="btn btn-outline btn-quick-rirekisho" data-id="${t.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: #0284c7; color: #0284c7;" title="Exportar Currículo Japonês (履歴書 PDF)">
-                                履歴書
+                              <button type="button" class="btn btn-outline btn-quick-rirekisho" data-id="${w.id}" style="font-size: 0.75rem; padding: 3px 6px; border-color: var(--color-primary); color: var(--color-primary);" title="${t('gestorDashboard.rirekishoTitle', {}, locale)}">
+                                ${t('gestorDashboard.rirekishoBtn', {}, locale)}
                               </button>
-                              <a href="#/gestor-trabalhadores?editar=${t.id}" class="btn btn-outline" style="font-size: 0.75rem; padding: 3px 8px;" title="Ver Ficha Cadastral">
-                                Ficha
+                              <a href="#/gestor-trabalhadores?editar=${w.id}" class="btn btn-outline" style="font-size: 0.75rem; padding: 3px 8px;" title="${t('gestorDashboard.viewProfile', {}, locale)}">
+                                ${t('gestorDashboard.viewProfile', {}, locale)}
                               </a>
                             </div>
                           </td>
@@ -305,7 +343,7 @@ export async function renderGestorDashboard(app) {
     </div>
   `;
 
-  bindSidebarEvents();
+  bindSidebarEvents(() => renderGestorDashboard(app));
 
   // Exportação rápida de 履歴書 na tabela do dashboard
   document.querySelectorAll('.btn-quick-rirekisho').forEach(btn => {
@@ -315,7 +353,8 @@ export async function renderGestorDashboard(app) {
       try {
         printWin = window.open('about:blank', '_blank');
         if (printWin) {
-          printWin.document.write('<!DOCTYPE html><html><head><title>Carregando 履歴書...</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0f172a;color:#f8fafc;"><div style="text-align:center;"><div style="font-size:24px;margin-bottom:12px;">⏳</div><div style="font-size:16px;font-weight:600;">Gerando Currículo Japonês (履歴書 JIS)...</div></div></body></html>');
+          const htmlLang = LOCALE_META[locale]?.htmlLang || 'pt-BR';
+          printWin.document.write(`<!DOCTYPE html><html lang="${htmlLang}"><head><title>${t('gestorDashboard.rirekishoLoadingTitle', {}, locale)}</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0f172a;color:#f8fafc;"><div style="text-align:center;"><div style="font-size:24px;margin-bottom:12px;">⏳</div><div style="font-size:16px;font-weight:600;">${t('gestorDashboard.rirekishoGeneratingMsg', {}, locale)}</div></div></body></html>`);
           printWin.document.close();
         }
       } catch (err) { }

@@ -1,92 +1,293 @@
 /**
  * Módulo de Tradução e Formatação para Currículo Japonês Padrão JIS (履歴書)
- * Converte dados cadastrais para Japonês Polido de Negócios (ビジネス日本語・敬語)
+ * Converte dados cadastrais (PT / EN / ES / JP) para Japonês Polido de Negócios (ビジネス日本語・敬語)
  */
 
-// Dicionário de funções industriais e cargos no Japão
+// Dicionário de funções industriais e cargos no Japão (PT, EN, ES -> JA)
 export const CARGOS_TRADUCAO = [
-  { pt: 'Operador de Linha Industrial (Automotivo)', ja: '自動車製造ラインオペレーター（組立・検査）' },
-  { pt: 'Operador de Linha Industrial', ja: '製造ラインオペレーター（組立・加工）' },
-  { pt: 'Soldador TIG / Montador de Estruturas Metálicas', ja: 'TIG溶接工・製缶構造物組立作業員' },
-  { pt: 'Soldador TIG', ja: 'TIG溶接作業員' },
-  { pt: 'Soldador MAG/MIG', ja: '半自動溶接（MAG/MIG）作業員' },
-  { pt: 'Soldador a Gás', ja: 'ガス溶断・ガス溶接作業員' },
-  { pt: 'Soldador', ja: '溶接工（金属溶接・加工）' },
-  { pt: 'Operador de Empilhadeira e Logística Interna', ja: 'フォークリフト荷役・構内物流管理' },
-  { pt: 'Operador de Empilhadeira', ja: 'フォークリフトオペレーター' },
-  { pt: 'Logística / Empilhadeira', ja: '構内物流・フォークリフト運搬業務' },
-  { pt: 'Operador de Prensa Mecânica e Estamparia', ja: 'プレス機械・金属プレス加工オペレーター' },
-  { pt: 'Operador de Prensa', ja: 'プレス機械オペレーター' },
-  { pt: 'Programador de Robôs Industriais Fanuc', ja: '産業用ロボットティーチング・自動化ライン保全' },
-  { pt: 'Programador de Robôs Industriais', ja: '産業用ロボット教示・プログラミング技術者' },
-  { pt: 'Inspetor de Qualidade e Controle Dimensional', ja: '品質管理・寸法測定検査員' },
-  { pt: 'Inspetor de Qualidade', ja: '品質検査員・外観検査担当' },
-  { pt: 'Controle de Qualidade', ja: '品質管理・検査業務' },
-  { pt: 'Operador de Injeção Plástica e Troca de Moldes', ja: 'プラスチック射出成形・金型段取りオペレーター' },
-  { pt: 'Operador de Injeção Plástica', ja: '射出成形機オペレーター' },
-  { pt: 'Técnico de Manutenção Eletromecânica', ja: '設備保全・機械電気保全技術員' },
-  { pt: 'Manutenção Industrial', ja: '工場設備保全・機械メンテナンス' },
-  { pt: 'Auxiliar de Produção / Embalagem', ja: '製造補助・製品梱包・出荷準備作業員' },
-  { pt: 'Auxiliar de Produção', ja: '製造作業員・ライン補助' },
-  { pt: 'Líder de Linha / Encarregado', ja: '製造現場ラインリーダー・工程管理' },
-  { pt: 'Montador Automotivo', ja: '自動車艤装・組立作業員' },
-  { pt: 'Pintor Industrial', ja: '工業塗装・電着塗装オペレーター' },
-  { pt: 'Usinagem CNC / Torneiro', ja: 'NC旋盤・マシニングセンタ加工技術員' },
-  { pt: 'Prestador de Serviços', ja: '製造受託業務作業員' },
-  { pt: 'Operador de Máquinas', ja: '各種工作機械オペレーター' },
-  { pt: 'Embalagem e Expedição', ja: '梱包・出荷仕分け作業員' }
+  {
+    pt: 'Operador de Linha Industrial (Automotivo)',
+    aliases: ['Automotive Industrial Line Operator', 'Automotive Line Operator', 'Operador de Línea Industrial (Automotriz)', 'Operador de Línea Automotriz'],
+    ja: '自動車製造ラインオペレーター（組立・検査）'
+  },
+  {
+    pt: 'Operador de Linha Industrial',
+    aliases: ['Industrial Line Operator', 'Production Line Operator', 'Line Operator', 'Operador de Línea Industrial', 'Operador de Línea de Producción', 'Operador de Línea'],
+    ja: '製造ラインオペレーター（組立・加工）'
+  },
+  {
+    pt: 'Soldador TIG / Montador de Estruturas Metálicas',
+    aliases: ['TIG Welder / Metal Structure Assembler', 'Soldador TIG / Montador de Estructuras Metálicas'],
+    ja: 'TIG溶接工・製缶構造物組立作業員'
+  },
+  {
+    pt: 'Soldador TIG',
+    aliases: ['TIG Welder', 'Argon Welder'],
+    ja: 'TIG溶接作業員'
+  },
+  {
+    pt: 'Soldador MAG/MIG',
+    aliases: ['MAG/MIG Welder', 'MIG/MAG Welder', 'MIG Welder', 'MAG Welder', 'Semi-Automatic Welder', 'Soldador Semiautomático'],
+    ja: '半自動溶接（MAG/MIG）作業員'
+  },
+  {
+    pt: 'Soldador a Gás',
+    aliases: ['Gas Welder', 'Soldador a Gas'],
+    ja: 'ガス溶断・ガス溶接作業員'
+  },
+  {
+    pt: 'Soldador',
+    aliases: ['Welder'],
+    ja: '溶接工（金属溶接・加工）'
+  },
+  {
+    pt: 'Operador de Empilhadeira e Logística Interna',
+    aliases: ['Forklift Operator & Internal Logistics', 'Operador de Montacargas y Logística Interna'],
+    ja: 'フォークリフト荷役・構内物流管理'
+  },
+  {
+    pt: 'Operador de Empilhadeira',
+    aliases: ['Forklift Operator', 'Forklift Driver', 'Operador de Montacargas', 'Operador de Carretilla'],
+    ja: 'フォークリフトオペレーター'
+  },
+  {
+    pt: 'Logística / Empilhadeira',
+    aliases: ['Logistics / Forklift', 'Warehouse Logistics', 'Logística / Montacargas', 'Logística'],
+    ja: '構内物流・フォークリフト運搬業務'
+  },
+  {
+    pt: 'Operador de Prensa Mecânica e Estamparia',
+    aliases: ['Mechanical Press & Stamping Operator', 'Stamping Press Operator', 'Operador de Prensa Mecánica y Estampado'],
+    ja: 'プレス機械・金属プレス加工オペレーター'
+  },
+  {
+    pt: 'Operador de Prensa',
+    aliases: ['Press Operator', 'Machine Press Operator'],
+    ja: 'プレス機械オペレーター'
+  },
+  {
+    pt: 'Programador de Robôs Industriais Fanuc',
+    aliases: ['Fanuc Industrial Robot Programmer', 'Programador de Robots Industriales Fanuc'],
+    ja: '産業用ロボットティーチング・自動化ライン保全'
+  },
+  {
+    pt: 'Programador de Robôs Industriais',
+    aliases: ['Industrial Robot Programmer', 'Robot Technician', 'Programador de Robots Industriales'],
+    ja: '産業用ロボット教示・プログラミング技術者'
+  },
+  {
+    pt: 'Inspetor de Qualidade e Controle Dimensional',
+    aliases: ['Quality Inspector & Dimensional Control', 'Dimensional Quality Inspector', 'Inspector de Calidad y Control Dimensional'],
+    ja: '品質管理・寸法測定検査員'
+  },
+  {
+    pt: 'Inspetor de Qualidade',
+    aliases: ['Quality Inspector', 'QA Inspector', 'QC Inspector', 'Inspector de Calidad', 'Inspectora de Calidad', 'Inspetora de Controle de Qualidade'],
+    ja: '品質検査員・外観検査担当'
+  },
+  {
+    pt: 'Controle de Qualidade',
+    aliases: ['Quality Control', 'Quality Assurance', 'Control de Calidad'],
+    ja: '品質管理・検査業務'
+  },
+  {
+    pt: 'Operador de Injeção Plástica e Troca de Moldes',
+    aliases: ['Plastic Injection & Mold Change Operator', 'Operador de Inyección Plástica y Cambio de Moldes'],
+    ja: 'プラスチック射出成形・金型段取りオペレーター'
+  },
+  {
+    pt: 'Operador de Injeção Plástica',
+    aliases: ['Plastic Injection Operator', 'Injection Molding Operator', 'Operador de Inyección Plástica'],
+    ja: '射出成形機オペレーター'
+  },
+  {
+    pt: 'Técnico de Manutenção Eletromecânica',
+    aliases: ['Electromechanical Maintenance Technician', 'Técnico de Mantenimiento Electromecánico'],
+    ja: '設備保全・機械電気保全技術員'
+  },
+  {
+    pt: 'Manutenção Industrial',
+    aliases: ['Industrial Maintenance', 'Equipment Maintenance', 'Maintenance Technician', 'Mantenimiento Industrial'],
+    ja: '工場設備保全・機械メンテナンス'
+  },
+  {
+    pt: 'Auxiliar de Produção / Embalagem',
+    aliases: ['Production / Packing Assistant', 'Packaging Assistant', 'Auxiliar de Producción / Empaque'],
+    ja: '製造補助・製品梱包・出荷準備作業員'
+  },
+  {
+    pt: 'Auxiliar de Produção',
+    aliases: ['Production Assistant', 'Production Helper', 'Factory Worker', 'Auxiliar de Producción', 'Ayudante de Producción'],
+    ja: '製造作業員・ライン補助'
+  },
+  {
+    pt: 'Líder de Linha / Encarregado',
+    aliases: ['Line Leader', 'Team Leader', 'Shift Supervisor', 'Líder de Línea', 'Encargado de Línea'],
+    ja: '製造現場ラインリーダー・工程管理'
+  },
+  {
+    pt: 'Montador Automotivo',
+    aliases: ['Automotive Assembler', 'Car Assembler', 'Ensamblador Automotriz', 'Montador de Autos'],
+    ja: '自動車艤装・組立作業員'
+  },
+  {
+    pt: 'Pintor Industrial',
+    aliases: ['Industrial Painter', 'Spray Painter'],
+    ja: '工業塗装・電着塗装オペレーター'
+  },
+  {
+    pt: 'Usinagem CNC / Torneiro',
+    aliases: ['CNC Machinist', 'CNC Operator', 'Lathe Operator', 'Mecanizado CNC', 'Tornero CNC'],
+    ja: 'NC旋盤・マシニングセンタ加工技術員'
+  },
+  {
+    pt: 'Prestador de Serviços',
+    aliases: ['Service Provider', 'Independent Contractor', 'Contractor', 'Proveedor de Servicios', 'Prestador de Servicios'],
+    ja: '製造受託業務作業員'
+  },
+  {
+    pt: 'Operador de Máquinas',
+    aliases: ['Machine Operator', 'Machinery Operator', 'Operador de Máquinas'],
+    ja: '各種工作機械オペレーター'
+  },
+  {
+    pt: 'Embalagem e Expedição',
+    aliases: ['Packing & Shipping', 'Packaging and Dispatch', 'Empaque y Despacho', 'Embalaje y Expedición'],
+    ja: '梱包・出荷仕分け作業員'
+  }
 ];
 
-// Dicionário de Vistos (在留資格)
+// Dicionário de Vistos (在留資格) - PT, EN, ES, JP -> JA
 export const VISTOS_TRADUCAO = [
-  { pt: 'Permanente', ja: '永住者' },
-  { pt: '永住者 (Permanente)', ja: '永住者' },
-  { pt: 'Cônjuge de Japonês', ja: '日本人の配偶者等' },
-  { pt: '日本人の配偶者等 (Cônjuge de Japonês)', ja: '日本人の配偶者等' },
-  { pt: 'Residente de Longa Duração (Teijusha)', ja: '定住者' },
-  { pt: '定住者 (Teijusha)', ja: '定住者' },
-  { pt: 'Engenheiro / Humanas (Gijinkoku)', ja: '技術・人文知識・国際業務' },
-  { pt: '技術・人文知識・国際業務', ja: '技術・人文知識・国際業務' },
-  { pt: 'Trabalhador Qualificado (Tokutei Ginou)', ja: '特定技能1号' },
-  { pt: '特定技能1号', ja: '特定技能1号' },
-  { pt: 'Cônjuge de Residente Permanente', ja: '永住者の配偶者等' }
+  {
+    pt: 'Permanente',
+    aliases: ['Visto Permanente', 'Permanent Resident', 'Residente Permanente', '永住者'],
+    ja: '永住者'
+  },
+  {
+    pt: 'Cônjuge de Japonês',
+    aliases: ['Spouse of Japanese National', 'Spouse or Child of Japanese National', 'Spouse of Japanese', 'Cónyuge de Japonés', '日本人の配偶者等'],
+    ja: '日本人の配偶者等'
+  },
+  {
+    pt: 'Cônjuge de Residente Permanente',
+    aliases: ['Cônjuge de Permanente', 'Spouse of Permanent Resident', 'Spouse or Child of Permanent Resident', 'Cónyuge de Residente Permanente', '永住者の配偶者等'],
+    ja: '永住者の配偶者等'
+  },
+  {
+    pt: 'Residente de Longa Duração (Teijusha)',
+    aliases: ['Visto de Longo Prazo', 'Residente Longa Permanência', 'Teijusha', 'Long-Term Resident', 'Long Term Resident', 'Residente de Largo Plazo', '定住者'],
+    ja: '定住者'
+  },
+  {
+    pt: 'Engenheiro / Humanas (Gijinkoku)',
+    aliases: ['Engenharia / Especialista', 'Engenharia / Humanas / Internacional', 'Engineer', 'Specialist in Humanities', 'International Services', 'Ingeniería', 'Humanidades', '技術・人文知識・国際業務'],
+    ja: '技術・人文知識・国際業務'
+  },
+  {
+    pt: 'Trabalhador Qualificado (Tokutei Ginou)',
+    aliases: ['Habilidades Específicas 1', 'Habilidades Específicas', 'Specified Skilled Worker (i)', 'Specified Skilled Worker 1', 'Specified Skilled Worker', '特定技能1号', '特定技能'],
+    ja: '特定技能1号'
+  },
+  {
+    pt: 'Habilidades Específicas 2',
+    aliases: ['Specified Skilled Worker (ii)', 'Specified Skilled Worker 2', '特定技能2号'],
+    ja: '特定技能2号'
+  },
+  {
+    pt: 'Habilidades Técnicas',
+    aliases: ['Skilled Labor', 'Chef', 'Trabajo Calificado', '技能'],
+    ja: '技能'
+  },
+  {
+    pt: 'Estágio Técnico',
+    aliases: ['Technical Intern Training', 'Technical Intern', 'Pasantía Técnica', '技能実習'],
+    ja: '技能実習'
+  },
+  {
+    pt: 'Dependente Familiar',
+    aliases: ['Dependent', 'Family Dependent', 'Dependiente Familiar', '家族滞在'],
+    ja: '家族滞在'
+  },
+  {
+    pt: 'Estudante',
+    aliases: ['Student', 'Estudiante', '留学'],
+    ja: '留学'
+  },
+  {
+    pt: 'Residente Permanente Especial',
+    aliases: ['Special Permanent Resident', '特別永住者'],
+    ja: '特別永住者'
+  }
 ];
 
-// Dicionário de Nacionalidades
+// Dicionário de Nacionalidades (PT, EN, ES -> JA)
 export const NACIONALIDADES_TRADUCAO = [
-  { pt: 'Brasil', ja: 'ブラジル' },
-  { pt: 'Brasil (ブラジル)', ja: 'ブラジル' },
-  { pt: 'Peru', ja: 'ペルー' },
-  { pt: 'Peru (ペルー)', ja: 'ペルー' },
-  { pt: 'Japão', ja: '日本' },
-  { pt: 'Filipinas', ja: 'フィリピン' },
-  { pt: 'Bolívia', ja: 'ボリビア' },
-  { pt: 'Paraguai', ja: 'パラグアイ' }
+  { pt: 'Brasil', aliases: ['Brazil', 'Brazilian', 'Brasileiro', 'Brasileira', 'Brasileño', 'Brasileña', 'Brasil (ブラジル)'], ja: 'ブラジル' },
+  { pt: 'Peru', aliases: ['Perú', 'Peruvian', 'Peruano', 'Peruana', 'Peru (ペルー)'], ja: 'ペルー' },
+  { pt: 'Japão', aliases: ['Japan', 'Japanese', 'Japón', 'Japonês', 'Japonesa', 'Japonés'], ja: '日本' },
+  { pt: 'Filipinas', aliases: ['Philippines', 'Filipino', 'Filipina'], ja: 'フィリピン' },
+  { pt: 'Bolívia', aliases: ['Bolivia', 'Bolivian', 'Boliviano', 'Boliviana'], ja: 'ボリビア' },
+  { pt: 'Paraguai', aliases: ['Paraguay', 'Paraguayan', 'Paraguayo', 'Paraguaya'], ja: 'パラグアイ' },
+  { pt: 'Argentina', aliases: ['Argentine', 'Argentinian', 'Argentino', 'Argentina'], ja: 'アルゼンチン' },
+  { pt: 'Colômbia', aliases: ['Colombia', 'Colombian', 'Colombiano', 'Colombiana'], ja: 'コロンビア' },
+  { pt: 'México', aliases: ['Mexico', 'Mexican', 'Mexicano', 'Mexicana'], ja: 'メキシコ' },
+  { pt: 'Vietnã', aliases: ['Vietnam', 'Vietnamese', 'Vietnamita'], ja: 'ベトナム' },
+  { pt: 'Indonésia', aliases: ['Indonesia', 'Indonesian', 'Indonésio', 'Indonesio'], ja: 'インドネシア' },
+  { pt: 'Nepal', aliases: ['Nepalese', 'Nepali', 'Nepalês', 'Nepalí'], ja: 'ネパール' },
+  { pt: 'China', aliases: ['Chinese', 'Chinês', 'Chino'], ja: '中国' },
+  { pt: 'Estados Unidos', aliases: ['United States', 'USA', 'American', 'Estadounidense', 'EUA'], ja: 'アメリカ' }
 ];
 
-// Dicionário de Tipos de Contrato
+// Dicionário de Tipos de Contrato (PT, EN, ES, JP -> JA)
 export const CONTRATOS_TRADUCAO = [
-  { pt: '業務委託', ja: '業務委託' },
-  { pt: 'Prestador de Serviço', ja: '業務委託契約' },
-  { pt: '正社員', ja: '正社員' },
-  { pt: 'Efetivo (Seishain)', ja: '正社員' },
-  { pt: '契約社員', ja: '契約社員' },
-  { pt: 'Contrato Determinado', ja: '契約社員' },
-  { pt: '派遣社員', ja: '派遣社員' },
-  { pt: 'Terceirizado / Haken', ja: '派遣社員' },
-  { pt: 'パート・アルバイト', ja: 'パート・アルバイト' }
+  { pt: '業務委託', aliases: ['Prestador de Serviço', 'Prestador PJ / Autônomo', 'Independent Contractor', 'Contractor', 'Freelancer', 'Contratista Independiente', 'Contratista'], ja: '業務委託' },
+  { pt: '正社員', aliases: ['Efetivo (Seishain)', 'Contrato Efetivo', 'Permanent Employee', 'Full-time', 'Empleado Fijo'], ja: '正社員' },
+  { pt: '契約社員', aliases: ['Contrato Determinado', 'Fixed-Term Employee', 'Fixed-Term'], ja: '契約社員' },
+  { pt: '派遣社員', aliases: ['Terceirizado / Haken', 'Terceirizado', 'Dispatched Worker', 'Temp Worker', 'Trabajador Subcontratado'], ja: '派遣社員' },
+  { pt: 'アルバイト', aliases: ['Temporário / Horista', 'Part-time / Hourly', 'Por Hora / Temporal'], ja: 'アルバイト' },
+  { pt: 'パート', aliases: ['Meio Período', 'Part-time', 'Medio Tiempo'], ja: 'パート' },
+  { pt: 'パート・アルバイト', aliases: [], ja: 'パート・アルバイト' }
 ];
+
+function findDictionaryMatch(input, dict) {
+  if (!input) return null;
+  const clean = input.trim().toLowerCase();
+
+  // 1. Exact match against all terms
+  for (const entry of dict) {
+    const terms = [entry.pt, ...(entry.aliases || []), entry.ja].filter(Boolean);
+    if (terms.some((t) => clean === t.toLowerCase())) {
+      return entry;
+    }
+  }
+
+  // 2. Longest substring match (avoids short term shadowing longer specialized term)
+  let bestEntry = null;
+  let bestLen = 0;
+  for (const entry of dict) {
+    const terms = [entry.pt, ...(entry.aliases || []), entry.ja].filter(Boolean);
+    for (const term of terms) {
+      const lower = term.toLowerCase();
+      if (clean.includes(lower) || lower.includes(clean)) {
+        const score = Math.min(clean.length, lower.length);
+        if (score > bestLen) {
+          bestLen = score;
+          bestEntry = entry;
+        }
+      }
+    }
+  }
+  return bestEntry;
+}
 
 /**
- * Traduz cargo ou texto de função para Japonês Polido
+ * Traduz cargo ou texto de função (PT/EN/ES/JP) para Japonês Polido
  */
-export function traduzirCargo(cargoPt) {
-  if (!cargoPt) return '製造現場オペレーター';
-  const clean = cargoPt.trim();
-  const match = CARGOS_TRADUCAO.find(c =>
-    clean.toLowerCase().includes(c.pt.toLowerCase()) ||
-    c.pt.toLowerCase().includes(clean.toLowerCase())
-  );
+export function traduzirCargo(cargoInput) {
+  if (!cargoInput) return '製造現場オペレーター';
+  const clean = cargoInput.trim();
+  const match = findDictionaryMatch(clean, CARGOS_TRADUCAO);
   if (match) return match.ja;
 
   // Se já tiver kanji/kana, mantém
@@ -97,21 +298,30 @@ export function traduzirCargo(cargoPt) {
 }
 
 /**
- * Traduz tipo de visto
+ * Traduz tipo de visto (PT/EN/ES/JP -> JA)
  */
 export function traduzirVisto(visto) {
   if (!visto) return '永住者';
-  const match = VISTOS_TRADUCAO.find(v => visto.toLowerCase().includes(v.pt.toLowerCase()) || visto.includes(v.ja));
+  const match = findDictionaryMatch(visto, VISTOS_TRADUCAO);
   return match ? match.ja : visto;
 }
 
 /**
- * Traduz nacionalidade
+ * Traduz nacionalidade (PT/EN/ES/JP -> JA)
  */
 export function traduzirNacionalidade(nac) {
   if (!nac) return 'ブラジル';
-  const match = NACIONALIDADES_TRADUCAO.find(n => nac.toLowerCase().includes(n.pt.toLowerCase()));
+  const match = findDictionaryMatch(nac, NACIONALIDADES_TRADUCAO);
   return match ? match.ja : nac;
+}
+
+/**
+ * Traduz tipo de contrato (PT/EN/ES/JP -> JA)
+ */
+export function traduzirContrato(contrato) {
+  if (!contrato) return '業務委託';
+  const match = findDictionaryMatch(contrato, CONTRATOS_TRADUCAO);
+  return match ? match.ja : contrato;
 }
 
 /**
@@ -302,9 +512,10 @@ export function prepararDadosRirekisho(worker, options = {}) {
   const furigana = worker.nome_kana || romanToKatakanaApprox(worker.nome_alfabeto || '');
   const nomeAlfabeto = worker.nome_alfabeto || '';
 
-  // Gênero
-  const isMasc = (worker.genero || 'Masculino').toLowerCase().startsWith('m');
-  const isFem = (worker.genero || '').toLowerCase().startsWith('f');
+  // Gênero (suporta PT, EN, ES e JP)
+  const generoNorm = (worker.genero || 'Masculino').trim().toLowerCase();
+  const isMasc = generoNorm === 'masculino' || generoNorm === 'male' || generoNorm === 'hombre' || generoNorm === 'm' || generoNorm === '男' || generoNorm === '男性';
+  const isFem = generoNorm === 'feminino' || generoNorm === 'female' || generoNorm === 'mujer' || generoNorm === 'f' || generoNorm === '女' || generoNorm === '女性';
 
   // Endereço e Província
   let prov = worker.provincia || '';
@@ -322,9 +533,22 @@ export function prepararDadosRirekisho(worker, options = {}) {
     : gerarHistoricoProfissional(worker);
   const qualificacoes = formatarLicencasRirekisho(worker.qualificacoes_licencas || []);
 
-  // Cônjuge e Dependentes
+  // Cônjuge e Dependentes (suporta PT, EN, ES e JP)
   const parentesco = (worker.contato_emergencia_parentesco || '').toLowerCase();
-  const temConjugeAuto = parentesco.includes('esposa') || parentesco.includes('marido') || parentesco.includes('cônjuge') || parentesco.includes('妻') || parentesco.includes('夫');
+  const temConjugeAuto =
+    parentesco.includes('esposa') ||
+    parentesco.includes('esposo') ||
+    parentesco.includes('marido') ||
+    parentesco.includes('cônjuge') ||
+    parentesco.includes('cónyuge') ||
+    parentesco.includes('conyuge') ||
+    parentesco.includes('wife') ||
+    parentesco.includes('husband') ||
+    parentesco.includes('spouse') ||
+    parentesco.includes('pareja') ||
+    parentesco.includes('配偶者') ||
+    parentesco.includes('妻') ||
+    parentesco.includes('夫');
 
   // Prioriza valor explícito passado nas opções do formulário/modal (ex: options.temConjuge: true/false)
   const temConjuge = options.temConjuge !== undefined ? Boolean(options.temConjuge) : temConjugeAuto;
@@ -370,26 +594,30 @@ export function prepararDadosRirekisho(worker, options = {}) {
 
 /**
  * Tradução opcional avançada com IA Gemini para Keigo / Japonês de Negócios refinado
+ * Aceita dados de entrada em Português, Inglês, Espanhol ou Japonês.
  */
 export async function traduzirComGemini(worker, apiKey = null) {
   const key = apiKey || import.meta.env.VITE_GEMINI_API_KEY;
   if (!key) return null;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${key}`;
-  const prompt = `Você é um especialista em recrutamento corporativo e RH no Japão (採用担当・人事).
-Analise os dados deste trabalhador estrangeiro e gere o conteúdo em Japonês Polido formal (敬語・JIS規格 履歴書):
+  const prompt = `You are a corporate recruitment and HR specialist in Japan (採用担当・人事).
+Analyze the following foreign worker data (which may be written in Portuguese, English, Spanish, or Japanese) and generate formal Polite Business Japanese (敬語・JIS規格 履歴書) content:
 
-Dados do Trabalhador:
-- Nome: ${worker.nome_alfabeto || ''} (Kanji: ${worker.nome_kanji || ''}, Kana: ${worker.nome_kana || ''})
-- Cargo/Função: ${worker.cargo_funcao || ''}
-- Observações/Experiência: ${worker.observacoes || ''}
-- Licenças: ${(worker.qualificacoes_licencas || []).map(l => l.nome_ja || l.nome_pt).join(', ')}
+Worker Data:
+- Name: ${worker.nome_alfabeto || ''} (Kanji: ${worker.nome_kanji || ''}, Kana: ${worker.nome_kana || ''})
+- Role / Position: ${worker.cargo_funcao || ''}
+- Contract Type: ${worker.tipo_contrato || ''}
+- Visa: ${worker.tipo_visto || ''}
+- Nationality: ${worker.nacionalidade || ''}
+- Notes / Experience: ${worker.observacoes || ''}
+- Licenses: ${(worker.qualificacoes_licencas || []).map(l => l.nome_ja || l.nome_pt).join(', ')}
 
-Responda APENAS com um objeto JSON válido (sem markdown, sem blocos de código):
+Respond ONLY with a valid JSON object (no markdown, no code fences):
 {
-  "cargoJapones": "Cargo formal e respeitoso em japonês para a 履歴書",
-  "motivacaoPolida": "Texto de 志望動機・自己PR em japonês formal com cerca de 150-250 caracteres, destacando segurança (安全第一), experiência prática, trabalho em equipe e dedicação",
-  "desejosPessoais": "Texto padrão formal para 本人希望記入欄 (ex: 貴社の規定に従います。)"
+  "cargoJapones": "Formal, respectful job title in Japanese for a JIS 履歴書",
+  "motivacaoPolida": "Formal 志望動機・自己PR text in business Japanese (150-250 characters) highlighting safety first (安全第一), hands-on experience, teamwork, and dedication",
+  "desejosPessoais": "Standard formal clause for 本人希望記入欄 (e.g. 貴社の規定に従います。)"
 }`;
 
   try {
@@ -412,4 +640,3 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem blocos de código)
     return null;
   }
 }
-

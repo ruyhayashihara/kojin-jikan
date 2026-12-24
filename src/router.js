@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { isUsuarioAdmin } from './licencas-service.js';
+import { getLocale, LOCALE_META, t } from './i18n.js';
 
 const routes = {};
 let currentCleanup = null;
@@ -15,6 +16,9 @@ export async function navigate(path) {
 export async function handleRoute() {
     const rawHash = window.location.hash.slice(1) || '/login';
     const app = document.getElementById('app');
+    const currentLocale = getLocale();
+    document.documentElement.lang = LOCALE_META[currentLocale]?.htmlLang || 'pt-BR';
+    document.title = t('pageTitle', {}, currentLocale);
 
     // Cleanup previous page
     if (currentCleanup && typeof currentCleanup === 'function') {
@@ -27,7 +31,7 @@ export async function handleRoute() {
     // 1. Checa erros de autenticação retornados pelo Supabase (ex: link expirado / token inválido)
     if (rawHref.includes('error=') && (rawHref.includes('error_code=') || rawHref.includes('error_description='))) {
         const errMatch = rawHref.match(/error_description=([^&#]+)/) || rawHref.match(/error=([^&#]+)/);
-        const desc = errMatch ? decodeURIComponent(errMatch[1].replace(/\+/g, ' ')) : 'Link de recuperação expirado ou inválido.';
+        const desc = errMatch ? decodeURIComponent(errMatch[1].replace(/\+/g, ' ')) : t('router.expiredLink');
         window.history.replaceState(null, '', window.location.pathname);
         window.location.hash = `/redefinir-senha?error_description=${encodeURIComponent(desc)}`;
         return;
@@ -57,7 +61,7 @@ export async function handleRoute() {
         } catch (err) {
             console.error('Erro ao estabelecer sessão via tokens:', err);
             window.history.replaceState(null, '', window.location.pathname);
-            window.location.hash = `/redefinir-senha?error_description=${encodeURIComponent(err.message || 'Falha ao autenticar token de recuperação.')}`;
+            window.location.hash = `/redefinir-senha?error_description=${encodeURIComponent(err.message || t('router.authFailed'))}`;
             return;
         }
     }
@@ -83,6 +87,7 @@ export async function handleRoute() {
     const [path] = rawHash.split('?');
 
     const publicRoutes = ['/login', '/cadastro', '/redefinir-senha'];
+    document.body.classList.toggle('is-auth-route', publicRoutes.includes(path));
 
     if (!publicRoutes.includes(path)) {
         const { data: { user } } = await supabase.auth.getUser();
@@ -110,9 +115,9 @@ export async function handleRoute() {
             app.innerHTML = `
       <div class="page-container">
         <div class="card" style="text-align:center;">
-          <h2>404</h2>
-          <p>Página não encontrada</p>
-          <a href="#/login" class="btn btn-primary">Voltar ao login</a>
+          <h2>${t('router.notFoundTitle')}</h2>
+          <p>${t('router.notFoundDesc')}</p>
+          <a href="#/login" class="btn btn-primary">${t('router.backToLogin')}</a>
         </div>
       </div>
     `;
@@ -122,9 +127,9 @@ export async function handleRoute() {
         app.innerHTML = `
       <div class="page-container">
         <div class="card" style="text-align:center;">
-          <h2>Erro Crítico</h2>
-          <p>Ocorreu um erro ao carregar a página. Tente novamente.</p>
-          <a href="#/login" class="btn btn-primary" style="margin-top:1rem;">Voltar ao login</a>
+          <h2>${t('router.criticalTitle')}</h2>
+          <p>${t('router.criticalDesc')}</p>
+          <a href="#/login" class="btn btn-primary" style="margin-top:1rem;">${t('router.backToLogin')}</a>
         </div>
       </div>
     `;

@@ -1,217 +1,368 @@
+import '../login-liquid-glass.css';
 import { supabase } from '../supabaseClient.js';
 import { navigate } from '../router.js';
 import { clearAllLocalUserData } from '../mock-data.js';
+import {
+  SKY_WALLPAPER,
+  SHADOW_WALLPAPER,
+  escapeHtml,
+  getInitialTheme,
+  applyTheme,
+  attachGlassSheen,
+  syncWallpaper,
+} from '../auth-utils.js';
+import {
+  getAuthLocale,
+  setAuthLocale,
+  getAuthStrings,
+  getBrandLang,
+  mapAuthErrorKey,
+  renderAuthLangSwitcher,
+} from '../locales/auth-i18n.js';
+
+const ICON_USER = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+const ICON_BUILDING = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4"/></svg>`;
+const ICON_SUN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
+const ICON_MOON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
 
 export async function renderCadastro(app) {
   const hash = window.location.hash;
-  const initialRole = hash.includes('role=gestor') ? 'gestor' : 'individual';
+  const initialRole = (hash.includes('role=gestor') || hash.includes('role=empresa')) ? 'gestor' : 'individual';
 
-  app.innerHTML = `
-    <div class="auth-page">
-      <div class="auth-container">
-        <div class="auth-header">
-          <div class="auth-logo">
-            <img src="/logo.png" alt="Logo" class="logo-icon" />
-            <h1>マイ個人</h1>
-          </div>
-          <p class="auth-subtitle">Gestão de Horas & Fiscal no Japão<br/><span class="jp-text">勤務時間記録・自営業者管理システム</span></p>
+  let state = {
+    role: initialRole,
+    theme: getInitialTheme(),
+    locale: getAuthLocale(),
+    empresa: '',
+    nome: '',
+    email: '',
+    password: '',
+    confirm: '',
+    invalidField: '',
+    errorInfo: null,
+    successKey: '',
+    submitting: false,
+  };
+
+  let redirectTimer = null;
+  let detachSheen = () => {};
+
+  applyTheme(state.theme);
+  setAuthLocale(state.locale, 'cadastro');
+
+  function resolveErrorMessage(t) {
+    if (!state.errorInfo) return '';
+    if (state.errorInfo.source === 'validation') {
+      return t.validation[state.errorInfo.key] || '';
+    }
+    if (state.errorInfo.source === 'auth') {
+      if (state.errorInfo.key === 'generic') {
+        return t.cadastro.genericError;
+      }
+      return t.authErrors[state.errorInfo.key] || t.cadastro.genericError;
+    }
+    return '';
+  }
+
+  function render() {
+    detachSheen();
+    detachSheen = () => {};
+
+    const t = getAuthStrings(state.locale);
+    const brandLang = getBrandLang(state.locale);
+    const isGestor = state.role === 'gestor';
+    const errorMsg = resolveErrorMessage(t);
+    const successMsg = state.successKey ? (t.cadastro[state.successKey] || '') : '';
+
+    app.innerHTML = `
+      <div class="lg-root" id="lg-cadastro-root" data-role="${state.role}">
+        <div class="lg-backdrop" id="lg-cadastro-backdrop" aria-hidden="true">
+          <img ${!isGestor ? `src="${SKY_WALLPAPER}"` : ''} data-src="${SKY_WALLPAPER}" data-role-wp="individual" alt="" class="lg-wallpaper ${!isGestor ? 'is-active' : ''}" decoding="async" />
+          <img ${isGestor ? `src="${SHADOW_WALLPAPER}"` : ''} data-src="${SHADOW_WALLPAPER}" data-role-wp="gestor" alt="" class="lg-wallpaper ${isGestor ? 'is-active' : ''}" decoding="async" />
+          <div class="lg-veil"></div>
         </div>
 
-        <form id="cadastro-form" class="auth-form">
-          <!-- Seletor de Perfil Duplo -->
-          <div class="role-selector" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 1.5rem; background: #1e293b; padding: 5px; border-radius: 10px; border: 1px solid #334155;">
-            <button type="button" class="role-tab ${initialRole === 'individual' ? 'role-tab-active' : ''}" data-role="individual" id="tab-cad-individual" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 8px; border-radius: 8px; border: none; cursor: pointer; transition: all 0.2s; font-size: 0.85rem; font-weight: 600; text-align: center; gap: 3px;">
-              <span style="font-size: 1.15rem;">👤</span>
-              <span>Individual</span>
-              <span style="font-size: 0.68rem; opacity: 0.75; font-weight: normal;">個人 (Autônomo)</span>
-            </button>
-            <button type="button" class="role-tab ${initialRole === 'gestor' ? 'role-tab-active' : ''}" data-role="gestor" id="tab-cad-gestor" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 8px; border-radius: 8px; border: none; cursor: pointer; transition: all 0.2s; font-size: 0.85rem; font-weight: 600; text-align: center; gap: 3px;">
-              <span style="font-size: 1.15rem;">🏢</span>
-              <span>Gestor</span>
-              <span style="font-size: 0.68rem; opacity: 0.75; font-weight: normal;">管理者 (Empresa)</span>
-            </button>
+        <header class="lg-header">
+          <div class="liquid-glass-bar">
+            <span class="lg-brand-inline">
+              <img src="/logo.png" alt="" class="lg-brand-img-sm" width="26" height="26" />
+              <span class="lg-brand-wordmark" lang="${brandLang}">${t.brand}</span>
+            </span>
+            <div class="lg-header-controls">
+              ${renderAuthLangSwitcher(state.locale)}
+              <button
+                type="button"
+                id="lg-theme-toggle"
+                class="liquid-pill lg-theme-btn"
+                aria-label="${state.theme === 'dark' ? t.switchToLight : t.switchToDark}"
+                title="${state.theme === 'dark' ? t.switchToLight : t.switchToDark}"
+              >
+                ${state.theme === 'dark' ? ICON_SUN : ICON_MOON}
+              </button>
+            </div>
           </div>
+        </header>
 
-          <h2 id="cadastro-heading">Criar Conta Individual</h2>
+        <main class="lg-main">
+          <section class="liquid-glass-card" id="lg-glass-card" aria-label="${escapeHtml(t.cadastro.cardAriaLabel)}">
+            <div class="lg-card-inner lg-animate">
+              <div class="lg-logo-center">
+                <div class="lg-logo-frame">
+                  <img src="/logo.png" alt="" class="lg-logo-lg" width="48" height="48" />
+                </div>
+                <p class="lg-kanji-line" lang="${brandLang}">${t.brand}</p>
+                <p class="lg-subtitle" style="text-align: center;">${escapeHtml(t.cadastro.subtitle)}</p>
+              </div>
 
-          <div id="cadastro-error" class="alert alert-error" style="display:none;"></div>
-          <div id="cadastro-success" class="alert alert-success" style="display:none;"></div>
+              <form id="cadastro-form" class="lg-form" novalidate>
+                <div class="liquid-track lg-role-track" role="group" aria-label="${escapeHtml(t.roleAriaLabel)}">
+                  <button type="button" aria-pressed="${!isGestor}" class="lg-role-tab ${!isGestor ? 'liquid-thumb is-active' : ''}" data-role="individual" id="tab-cad-individual">
+                    ${ICON_USER}
+                    <span>${escapeHtml(t.cadastro.roleIndividual)}</span>
+                  </button>
+                  <button type="button" aria-pressed="${isGestor}" class="lg-role-tab ${isGestor ? 'liquid-thumb is-active' : ''}" data-role="gestor" id="tab-cad-gestor">
+                    ${ICON_BUILDING}
+                    <span>${escapeHtml(t.cadastro.roleGestor)}</span>
+                  </button>
+                </div>
 
-          <div class="form-group" id="group-empresa" style="display: none;">
-            <label for="cadastro-empresa">Nome da Empresa / Escritório (会社名・屋号)</label>
-            <input type="text" id="cadastro-empresa" placeholder="Ex: Tanaka Empreiteira / K.K." />
-          </div>
+                <div class="lg-head-center">
+                  <h1 id="cadastro-heading" class="lg-title" style="font-size: 23px;">${escapeHtml(isGestor ? t.cadastro.headingGestor : t.cadastro.headingIndividual)}</h1>
+                </div>
 
-          <div class="form-group">
-            <label for="cadastro-nome" id="label-nome">Nome Completo</label>
-            <input type="text" id="cadastro-nome" placeholder="Seu nome completo" required />
-          </div>
+                <div id="cadastro-error" class="lg-alert lg-alert-error" role="alert" style="display:${errorMsg ? 'flex' : 'none'};">${escapeHtml(errorMsg)}</div>
+                <div id="cadastro-success" class="lg-alert lg-alert-success" role="status" style="display:${successMsg ? 'flex' : 'none'};">${escapeHtml(successMsg)}</div>
 
-          <div class="form-group">
-            <label for="cadastro-email">Email</label>
-            <input type="email" id="cadastro-email" placeholder="seu@email.com" required autocomplete="email" />
-          </div>
+                <div id="group-empresa" style="display: ${isGestor ? 'block' : 'none'};">
+                  <div class="lg-field">
+                    <label for="cadastro-empresa" class="lg-label">${escapeHtml(t.cadastro.companyLabel)}</label>
+                    <input type="text" id="cadastro-empresa" class="liquid-input" placeholder="${escapeHtml(t.cadastro.companyPlaceholder)}" value="${escapeHtml(state.empresa)}" ${isGestor ? 'required' : ''} ${state.invalidField === 'empresa' ? 'aria-invalid="true"' : ''} autocomplete="organization" />
+                  </div>
+                </div>
 
-          <div class="form-group">
-            <label for="cadastro-password">Senha</label>
-            <input type="password" id="cadastro-password" placeholder="Mínimo 6 caracteres" required minlength="6" autocomplete="new-password" />
-          </div>
+                <div class="lg-field">
+                  <label for="cadastro-nome" id="label-nome" class="lg-label">${escapeHtml(isGestor ? t.cadastro.nameLabelGestor : t.cadastro.nameLabelIndividual)}</label>
+                  <input type="text" id="cadastro-nome" class="liquid-input" placeholder="${escapeHtml(t.cadastro.namePlaceholder)}" value="${escapeHtml(state.nome)}" required ${state.invalidField === 'nome' ? 'aria-invalid="true"' : ''} autocomplete="name" />
+                </div>
 
-          <div class="form-group">
-            <label for="cadastro-confirm">Confirmar Senha</label>
-            <input type="password" id="cadastro-confirm" placeholder="Repita a senha" required minlength="6" autocomplete="new-password" />
-          </div>
+                <div class="lg-field">
+                  <label for="cadastro-email" class="lg-label">${escapeHtml(t.cadastro.emailLabel)}</label>
+                  <input type="email" id="cadastro-email" class="liquid-input" placeholder="${escapeHtml(t.cadastro.emailPlaceholder)}" value="${escapeHtml(state.email)}" required ${state.invalidField === 'email' ? 'aria-invalid="true"' : ''} autocomplete="email" />
+                </div>
 
-          <button type="submit" class="btn btn-primary btn-full" id="cadastro-btn">
-            Criar Conta Individual
-          </button>
+                <div class="lg-field">
+                  <label for="cadastro-password" class="lg-label">${escapeHtml(t.cadastro.pwdLabel)}</label>
+                  <input type="password" id="cadastro-password" class="liquid-input" placeholder="${escapeHtml(t.cadastro.pwdPlaceholder)}" value="${escapeHtml(state.password)}" required minlength="6" ${state.invalidField === 'password' ? 'aria-invalid="true"' : ''} autocomplete="new-password" aria-describedby="cadastro-error" />
+                </div>
 
-          <p class="auth-link">
-            Já tem conta? <a href="#/login" id="link-login">Entrar</a>
-          </p>
-        </form>
+                <div class="lg-field">
+                  <label for="cadastro-confirm" class="lg-label">${escapeHtml(t.cadastro.confirmLabel)}</label>
+                  <input type="password" id="cadastro-confirm" class="liquid-input" placeholder="${escapeHtml(t.cadastro.confirmPlaceholder)}" value="${escapeHtml(state.confirm)}" required minlength="6" ${state.invalidField === 'confirm' ? 'aria-invalid="true"' : ''} autocomplete="new-password" aria-describedby="cadastro-error" />
+                </div>
+
+                <button type="submit" class="lg-cta ${isGestor ? 'liquid-cta-shadow' : 'liquid-cta-sky'}" id="cadastro-btn" ${state.submitting ? 'disabled aria-busy="true"' : 'aria-busy="false"'}>
+                  ${escapeHtml(state.submitting ? t.cadastro.btnCreating : (isGestor ? t.cadastro.btnGestor : t.cadastro.btnIndividual))}
+                </button>
+
+                <p class="lg-switch-text">
+                  ${escapeHtml(t.cadastro.hasAccount)} <a href="#/login?role=${state.role}" id="link-login" class="lg-switch-link" style="text-decoration: none;">${escapeHtml(t.cadastro.loginAction)}</a>
+                </p>
+              </form>
+            </div>
+          </section>
+        </main>
+
+        <footer class="lg-footer">
+          <span>${t.footer.copyright}</span>
+          <span>${escapeHtml(t.cadastro.footerHint)}</span>
+        </footer>
       </div>
-    </div>
-  `;
+    `;
 
-  let currentRole = initialRole;
+    bindEvents();
+  }
 
-  function updateRoleUi(role) {
-    currentRole = role;
-    const tabInd = document.getElementById('tab-cad-individual');
-    const tabGes = document.getElementById('tab-cad-gestor');
-    const heading = document.getElementById('cadastro-heading');
-    const btn = document.getElementById('cadastro-btn');
-    const groupEmpresa = document.getElementById('group-empresa');
-    const inputEmpresa = document.getElementById('cadastro-empresa');
-    const labelNome = document.getElementById('label-nome');
-    const linkLogin = document.getElementById('link-login');
-
-    if (role === 'gestor') {
-      tabInd?.classList.remove('role-tab-active');
-      tabGes?.classList.add('role-tab-active');
-      if (heading) heading.textContent = 'Criar Conta de Gestor (管理者)';
-      if (btn) btn.textContent = 'Criar Conta de Gestor';
-      if (groupEmpresa) groupEmpresa.style.display = 'block';
-      if (inputEmpresa) inputEmpresa.required = true;
-      if (labelNome) labelNome.textContent = 'Nome do Administrador / Responsável';
-      if (linkLogin) linkLogin.href = '#/login?role=gestor';
-    } else {
-      tabGes?.classList.remove('role-tab-active');
-      tabInd?.classList.add('role-tab-active');
-      if (heading) heading.textContent = 'Criar Conta Individual (個人)';
-      if (btn) btn.textContent = 'Criar Conta Individual';
-      if (groupEmpresa) groupEmpresa.style.display = 'none';
-      if (inputEmpresa) inputEmpresa.required = false;
-      if (labelNome) labelNome.textContent = 'Nome Completo';
-      if (linkLogin) linkLogin.href = '#/login?role=individual';
-    }
+  function updateRoleHash(role) {
     try {
       window.history.replaceState(null, '', `#/cadastro?role=${role}`);
     } catch (e) { }
   }
 
-  updateRoleUi(initialRole);
+  function bindEvents() {
+    detachSheen = attachGlassSheen(document.getElementById('lg-glass-card'));
 
-  document.getElementById('tab-cad-individual')?.addEventListener('click', () => updateRoleUi('individual'));
-  document.getElementById('tab-cad-gestor')?.addEventListener('click', () => updateRoleUi('gestor'));
+    app.querySelectorAll('button[data-locale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLocale = btn.getAttribute('data-locale');
+        if (!nextLocale || nextLocale === state.locale) return;
+        state.locale = setAuthLocale(nextLocale, 'cadastro');
+        render();
+        app.querySelector(`button[data-locale="${state.locale}"]`)?.focus();
+      });
+    });
 
-  const form = document.getElementById('cadastro-form');
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const nome = document.getElementById('cadastro-nome').value.trim();
-    const empresa = document.getElementById('cadastro-empresa')?.value.trim() || '';
-    const email = document.getElementById('cadastro-email').value.trim();
-    const password = document.getElementById('cadastro-password').value;
-    const confirm = document.getElementById('cadastro-confirm').value;
-    const errorDiv = document.getElementById('cadastro-error');
-    const successDiv = document.getElementById('cadastro-success');
-    const btn = document.getElementById('cadastro-btn');
+    document.getElementById('lg-theme-toggle')?.addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(state.theme);
+      render();
+      document.getElementById('lg-theme-toggle')?.focus();
+    });
 
-    errorDiv.style.display = 'none';
-    successDiv.style.display = 'none';
+    app.querySelectorAll('button[data-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextRole = btn.getAttribute('data-role');
+        if (!nextRole || nextRole === state.role) return;
+        state.role = nextRole;
+        state.invalidField = '';
+        state.errorInfo = null;
+        state.successKey = '';
+        updateRoleHash(nextRole);
+        render();
+        syncWallpaper(document.getElementById('lg-cadastro-backdrop'), nextRole);
+        app.querySelector(`button[data-role="${nextRole}"]`)?.focus();
+      });
+    });
 
-    if (password !== confirm) {
-      errorDiv.textContent = 'As senhas não coincidem.';
-      errorDiv.style.display = 'block';
-      return;
-    }
+    document.getElementById('cadastro-empresa')?.addEventListener('input', (e) => { state.empresa = e.target.value; });
+    document.getElementById('cadastro-nome')?.addEventListener('input', (e) => { state.nome = e.target.value; });
+    document.getElementById('cadastro-email')?.addEventListener('input', (e) => { state.email = e.target.value; });
+    document.getElementById('cadastro-password')?.addEventListener('input', (e) => { state.password = e.target.value; });
+    document.getElementById('cadastro-confirm')?.addEventListener('input', (e) => { state.confirm = e.target.value; });
 
-    btn.disabled = true;
-    btn.textContent = 'Criando conta...';
+    document.getElementById('cadastro-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nome = state.nome.trim();
+      const empresa = state.empresa.trim();
+      const email = state.email.trim();
+      const password = state.password;
+      const confirm = state.confirm;
 
-    // Desconecta qualquer sessão anterior existente para não misturar credenciais
-    try {
-      await supabase.auth.signOut();
-    } catch (e) { }
-    clearAllLocalUserData();
+      state.invalidField = '';
+      state.errorInfo = null;
+      state.successKey = '';
 
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          emailRedirectTo: window.location.origin,
-          data: {
-            nome: nome,
-            tipo_perfil: currentRole,
-            nome_empresa: currentRole === 'gestor' ? empresa : null
+      if (state.role === 'gestor' && empresa.length < 2) {
+        state.invalidField = 'empresa';
+        state.errorInfo = { source: 'validation', key: 'companyReq' };
+        render();
+        document.getElementById('cadastro-empresa')?.focus();
+        return;
+      }
+
+      if (nome.length < 2) {
+        state.invalidField = 'nome';
+        state.errorInfo = { source: 'validation', key: 'nameReq' };
+        render();
+        document.getElementById('cadastro-nome')?.focus();
+        return;
+      }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        state.invalidField = 'email';
+        state.errorInfo = { source: 'validation', key: 'emailInv' };
+        render();
+        document.getElementById('cadastro-email')?.focus();
+        return;
+      }
+
+      if (password.length < 6) {
+        state.invalidField = 'password';
+        state.errorInfo = { source: 'validation', key: 'pwdMin' };
+        render();
+        document.getElementById('cadastro-password')?.focus();
+        return;
+      }
+
+      if (password !== confirm) {
+        state.invalidField = 'confirm';
+        state.errorInfo = { source: 'validation', key: 'pwdMismatch' };
+        render();
+        document.getElementById('cadastro-confirm')?.focus();
+        return;
+      }
+
+      state.submitting = true;
+      render();
+
+      // Desconecta qualquer sessão anterior existente para não misturar credenciais
+      try {
+        await supabase.auth.signOut();
+      } catch (err) { }
+      clearAllLocalUserData();
+
+      try {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: window.location.origin,
+            data: {
+              nome,
+              tipo_perfil: state.role,
+              nome_empresa: state.role === 'gestor' ? empresa : null,
+            },
+          },
+        });
+        if (error) throw error;
+
+        if (data?.user && data.user.identities && data.user.identities.length === 0) {
+          throw { authErrorKey: 'alreadyRegistered' };
+        }
+
+        if (data?.user) {
+          try {
+            await supabase.from('perfil_usuario').upsert({
+              id: data.user.id,
+              nome,
+              tipo_perfil: state.role,
+              nome_empresa: state.role === 'gestor' ? empresa : null,
+            });
+          } catch (err) {
+            console.warn('Aviso ao registrar perfil inicial:', err);
           }
         }
-      });
-      if (error) throw error;
 
-      if (data?.user && data.user.identities && data.user.identities.length === 0) {
-        throw new Error('Este e-mail já está cadastrado no sistema. Por favor, acesse a tela de login.');
-      }
+        clearAllLocalUserData();
+        sessionStorage.setItem('keiro_is_admin', 'false');
+        sessionStorage.setItem('keiro_active_role', state.role);
+        state.submitting = false;
 
-      // Salva perfil inicial
-      if (data?.user) {
-        try {
-          await supabase.from('perfil_usuario').upsert({
-            id: data.user.id,
-            nome: nome,
-            tipo_perfil: currentRole,
-            nome_empresa: currentRole === 'gestor' ? empresa : null
-          });
-        } catch (e) {
-          console.warn('Aviso ao registrar perfil inicial:', e);
+        if (data?.session) {
+          state.successKey = state.role === 'gestor' ? 'successSessionGestor' : 'successSessionIndividual';
+          render();
+          redirectTimer = window.setTimeout(() => {
+            redirectTimer = null;
+            navigate(state.role === 'gestor' ? '/gestor-dashboard' : '/dashboard');
+          }, 1200);
+        } else {
+          state.successKey = state.role === 'gestor' ? 'successConfirmGestor' : 'successConfirmIndividual';
+          state.empresa = '';
+          state.nome = '';
+          state.email = '';
+          state.password = '';
+          state.confirm = '';
+          render();
+          redirectTimer = window.setTimeout(() => {
+            redirectTimer = null;
+            navigate(state.role === 'gestor' ? '/login?role=gestor' : '/login?role=individual');
+          }, 1500);
         }
+      } catch (err) {
+        state.submitting = false;
+        state.errorInfo = { source: 'auth', key: mapAuthErrorKey(err) };
+        render();
       }
+    });
+  }
 
-      // Limpa dados residuais e inicia sessão limpa
-      clearAllLocalUserData();
-      sessionStorage.setItem('keiro_active_role', currentRole);
+  updateRoleHash(initialRole);
+  render();
 
-      if (data?.session) {
-        successDiv.innerHTML = `Conta de ${currentRole === 'gestor' ? 'Gestor' : 'Individual'} criada com sucesso!<br/>Acessando o sistema...`;
-        successDiv.style.display = 'block';
-        setTimeout(() => navigate(currentRole === 'gestor' ? '/gestor-dashboard' : '/dashboard'), 1200);
-      } else {
-        successDiv.innerHTML = `Conta de ${currentRole === 'gestor' ? 'Gestor' : 'Individual'} criada com sucesso!<br/>Você já pode entrar com seu e-mail e senha.`;
-        successDiv.style.display = 'block';
-        form.reset();
-        setTimeout(() => navigate(currentRole === 'gestor' ? '/login?role=gestor' : '/login?role=individual'), 1500);
-      }
-    } catch (err) {
-      let msg = err.message || 'Erro ao criar conta.';
-      const lower = (msg || '').toLowerCase();
-
-      if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit') || err.status === 429) {
-        msg = 'Limite de envio de e-mails excedido. Por favor, aguarde cerca de 1 hora antes de tentar novamente com este e-mail, ou cadastre-se utilizando outro endereço de e-mail.';
-      } else if (lower.includes('already registered') || lower.includes('user already exists')) {
-        msg = 'Este e-mail já está cadastrado no sistema. Por favor, acesse a tela de login.';
-      } else if (lower.includes('password should be at least')) {
-        msg = 'A senha informada deve possuir no mínimo 6 caracteres.';
-      } else if (lower.includes('invalid email')) {
-        msg = 'Por favor, informe um endereço de e-mail válido.';
-      }
-
-      errorDiv.textContent = msg;
-      errorDiv.style.display = 'block';
-      btn.disabled = false;
-      btn.textContent = currentRole === 'gestor' ? 'Criar Conta de Gestor' : 'Criar Conta Individual';
+  return () => {
+    detachSheen();
+    if (redirectTimer !== null) {
+      window.clearTimeout(redirectTimer);
+      redirectTimer = null;
     }
-  });
+  };
 }
-

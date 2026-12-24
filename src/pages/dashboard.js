@@ -4,19 +4,34 @@ import { renderSidebar, bindSidebarEvents } from '../sidebar.js';
 import { escapeHtml } from '../security.js';
 import { obterStatusPlano } from '../licencas-service.js';
 import { openModalAtivacao } from '../modal-ativacao.js';
+import { getLocale, formatCurrency, MONTHS_SHORT, MONTHS_FULL, renderLangSwitcher, t } from '../i18n.js';
 
-const MESES_CURTO = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const MESES_NOME = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+function getPlanDisplayName(statusPlano, locale) {
+  if (statusPlano?.isAdmin) return t('licencas.adminUnlimited', {}, locale);
+  if (statusPlano?.isPro) {
+    if (statusPlano.tipoPlano === 'individual_pro') return t('licencas.proIndividual', {}, locale);
+    if (Number.isFinite(statusPlano.limite)) return t('licencas.customGestor', { limit: statusPlano.limite }, locale);
+    return t('licencas.proGestor', {}, locale);
+  }
+  return t('licencas.freeIndividual', {}, locale);
+}
 
-function formatHours(dec) {
-  if (dec === null || dec === undefined || isNaN(dec) || dec <= 0) return '0h';
+function formatHours(dec, locale = getLocale()) {
+  if (dec === null || dec === undefined || isNaN(dec) || dec <= 0) {
+    return `<span class="month-full">${t('dashboard.hoursUnitFull', { n: 0 }, locale)}</span><span class="month-short">${t('dashboard.hoursUnitShort', { n: 0 }, locale)}</span>`;
+  }
   const num = parseFloat(Number(dec).toFixed(2));
-  return `${num}h`;
+  return `<span class="month-full">${t('dashboard.hoursUnitFull', { n: num }, locale)}</span><span class="month-short">${t('dashboard.hoursUnitShort', { n: num }, locale)}</span>`;
 }
 
 export async function renderDashboard(app) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) { navigate('/login'); return; }
+
+  const locale = getLocale();
+  const MESES_CURTO = MONTHS_SHORT[locale] || MONTHS_SHORT.pt;
+  const MESES_FULL = MONTHS_FULL[locale] || MONTHS_FULL.pt;
+  const MESES_NOME = MESES_FULL;
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -70,14 +85,14 @@ export async function renderDashboard(app) {
     return `
       <div class="chart-bar-group">
         <div class="chart-bar-container">
-          <div class="chart-bar ${isNeg ? 'chart-bar-negative' : ''}" style="height: ${Math.max(heightPct, 2)}%" title="¥${val.toLocaleString('ja-JP')}">
+          <div class="chart-bar ${isNeg ? 'chart-bar-negative' : ''}" style="height: ${Math.max(heightPct, 2)}%" title="${formatCurrency(val, locale)}">
             ${val !== 0 ? `
-              <span class="chart-bar-value chart-bar-value-full">¥${val.toLocaleString('ja-JP')}</span>
-              <span class="chart-bar-value chart-bar-value-short">${val >= 1000 ? '¥' + Math.round(val / 1000) + 'k' : '¥' + val}</span>
+              <span class="chart-bar-value chart-bar-value-full">${formatCurrency(val, locale)}</span>
+              <span class="chart-bar-value chart-bar-value-short">${val >= 1000 ? '¥' + Math.round(val / 1000) + 'k' : formatCurrency(val, locale)}</span>
             ` : ''}
           </div>
         </div>
-        <span class="chart-label">${label}</span>
+        <span class="chart-label"><span class="month-full">${MESES_FULL[i]}</span><span class="month-short">${label}</span></span>
       </div>
     `;
   }).join('');
@@ -90,11 +105,11 @@ export async function renderDashboard(app) {
     const hasData = d.total_horas > 0 || d.total_descontos > 0;
     return `
       <tr class="summary-row ${isCurrentMonth ? 'summary-row-current' : ''} ${hasData ? 'summary-row-clickable' : ''}" data-month="${m}">
-        <td class="col-month">${name}</td>
-        <td class="col-num">${d.total_horas > 0 ? formatHours(d.total_horas) : '—'}</td>
-        <td class="col-num">¥${d.subtotal_bruto > 0 ? d.subtotal_bruto.toLocaleString('ja-JP') : '0'}</td>
-        <td class="col-num col-discount">¥${d.total_descontos > 0 ? d.total_descontos.toLocaleString('ja-JP') : '0'}</td>
-        <td class="col-num ${d.total_liquido >= 0 ? 'col-positive' : 'col-negative'}">¥${d.total_liquido !== 0 ? d.total_liquido.toLocaleString('ja-JP') : '0'}</td>
+        <td class="col-month"><span class="month-full">${MESES_FULL[i]}</span><span class="month-short">${name}</span></td>
+        <td class="col-num">${d.total_horas > 0 ? formatHours(d.total_horas, locale) : '—'}</td>
+        <td class="col-num">${formatCurrency(d.subtotal_bruto > 0 ? d.subtotal_bruto : 0, locale)}</td>
+        <td class="col-num col-discount">${formatCurrency(d.total_descontos > 0 ? d.total_descontos : 0, locale)}</td>
+        <td class="col-num ${d.total_liquido >= 0 ? 'col-positive' : 'col-negative'}">${formatCurrency(d.total_liquido !== 0 ? d.total_liquido : 0, locale)}</td>
       </tr>
     `;
   }).join('');
@@ -117,28 +132,31 @@ export async function renderDashboard(app) {
           ${showKakuteiAlert ? `
           <div class="kakutei-alert">
             <span class="kakutei-icon">⚠️</span>
-            <span>Período de <strong>確定申告</strong> em andamento. Prazo: até <strong>17 de março</strong>.</span>
+            <span><strong>${t('dashboard.kakuteiTitle', {}, locale)}</strong> ${t('dashboard.kakuteiBody', { year: currentYear }, locale)}</span>
           </div>
           ` : ''}
 
-          <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+          <div class="page-header dashboard-page-header">
             <div>
-              <h1>Dashboard</h1>
-              <p>${MESES_NOME[currentMonth - 1]} ${currentYear} — ダッシュボード</p>
+              <h1>${t('sidebar.nav.dashboard', {}, locale)}</h1>
+              <p>${locale === 'jp' ? `${currentYear}年 ${MESES_NOME[currentMonth - 1]}` : `${MESES_NOME[currentMonth - 1]} ${currentYear}`}</p>
             </div>
-            ${statusPlano.isAdmin ? `
-              <a href="#/admin-licencas" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.45rem 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem;">
-                <span>⚙️ Painel de Licenças (Admin)</span>
-              </a>
-            ` : (!statusPlano.isPro ? `
-              <button type="button" class="btn btn-primary" id="btn-ind-ativar-chave" style="font-size: 0.82rem; padding: 0.45rem 0.95rem; display: inline-flex; align-items: center; gap: 0.4rem;">
-                <span>🔑 Ativar Chave PRO</span>
-              </button>
-            ` : `
-              <span class="badge-plan-pro" style="font-size: 0.8rem; padding: 5px 12px; display: inline-flex; align-items: center; gap: 0.35rem;">
-                <span>👑</span> Individual PRO Ativado
-              </span>
-            `)}
+            <div class="dashboard-header-actions">
+              ${renderLangSwitcher({ extraClass: 'dashboard-lang-switcher-desktop' })}
+              ${statusPlano.isAdmin ? `
+                <a href="#/admin-licencas" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.45rem 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem;">
+                  <span>⚙️ ${t('sidebar.nav.adminLicencas', {}, locale)}</span>
+                </a>
+              ` : (!statusPlano.isPro ? `
+                <button type="button" class="btn btn-primary" id="btn-ind-ativar-chave" style="font-size: 0.82rem; padding: 0.45rem 0.95rem; display: inline-flex; align-items: center; gap: 0.4rem;">
+                  <span>🔑 ${t('dashboard.activateKey', {}, locale)}</span>
+                </button>
+              ` : `
+                <span class="badge-plan-pro" style="font-size: 0.8rem; padding: 5px 12px; display: inline-flex; align-items: center; gap: 0.35rem;">
+                  <span>👑</span> PRO
+                </span>
+              `)}
+            </div>
           </div>
 
           <!-- Banner de Status do Perfil Individual (Padronizado Claro/Escuro) -->
@@ -147,23 +165,21 @@ export async function renderDashboard(app) {
               <span style="font-size: 1.4rem;">${statusPlano.isPro ? '👑' : '👤'}</span>
               <div>
                 <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                  <span class="plan-card-title">${escapeHtml(statusPlano.nomePlano)}</span>
+                  <span class="plan-card-title">${escapeHtml(getPlanDisplayName(statusPlano, locale))}</span>
                   <span class="${statusPlano.isPro ? 'badge-plan-pro' : 'badge-plan-free'}">
-                    ${statusPlano.isAdmin ? '👑 Administrador Master' : (statusPlano.isPro ? 'Recursos PRO Liberados' : '1 Cadastro Individual (Autônomo)')}
+                    ${statusPlano.isPro ? t('dashboard.planActive', {}, locale) : t('dashboard.planFree', {}, locale)}
                   </span>
                 </div>
                 <div class="plan-card-desc">
-                  ${statusPlano.isAdmin
-                    ? '<strong style="color: var(--color-primary);">Conta de Administrador do Sistema</strong> — Acesso completo e irrestrito sem necessidade de chave.'
-                    : (statusPlano.isPro
-                      ? `Chave exclusiva vinculada: <code class="plan-code-badge">${escapeHtml(statusPlano.chaveCodigo || 'PRO')}</code>`
-                      : 'Acesso às suas próprias horas trabalhadas e recibos individuais liberado.')}
+                  ${statusPlano.isPro
+                    ? `<code class="plan-code-badge">${escapeHtml(statusPlano.isAdmin ? t('licencas.adminCode', {}, locale) : (statusPlano.chaveCodigo || 'PRO'))}</code>`
+                    : t('dashboard.upgradeBannerSub', {}, locale)}
                 </div>
               </div>
             </div>
             ${!statusPlano.isPro ? `
               <button type="button" class="btn btn-outline" id="btn-ind-ativar-chave-banner" style="font-size: 0.82rem; padding: 0.45rem 0.9rem;">
-                🔑 Inserir Chave PRO
+                🔑 ${t('dashboard.activateKey', {}, locale)}
               </button>
             ` : ''}
           </div>
@@ -173,53 +189,53 @@ export async function renderDashboard(app) {
               <div class="bento-icon bento-icon-blue">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               </div>
-              <div class="bento-label">Horas Trabalhadas</div>
-              <div class="bento-value">${cm.total_horas > 0 ? formatHours(cm.total_horas) : '0h'}</div>
+              <div class="bento-label">${t('dashboard.hoursWorked', {}, locale)}</div>
+              <div class="bento-value">${formatHours(cm.total_horas, locale)}</div>
               <div class="bento-sub">${MESES_NOME[currentMonth - 1]}</div>
             </div>
             <div class="bento-card">
               <div class="bento-icon bento-icon-indigo">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
               </div>
-              <div class="bento-label">Valor Bruto</div>
-              <div class="bento-value">¥${cm.subtotal_bruto > 0 ? cm.subtotal_bruto.toLocaleString('ja-JP') : '0'}</div>
-              <div class="bento-sub">Mês atual</div>
+              <div class="bento-label">${t('dashboard.grossValue', {}, locale)}</div>
+              <div class="bento-value">${formatCurrency(cm.subtotal_bruto > 0 ? cm.subtotal_bruto : 0, locale)}</div>
+              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
             </div>
             <div class="bento-card bento-card-red">
               <div class="bento-icon bento-icon-red">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 13 12 18 17 13"/><line x1="12" y1="6" x2="12" y2="18"/></svg>
               </div>
-              <div class="bento-label">Descontos</div>
-              <div class="bento-value">¥${cm.total_descontos > 0 ? cm.total_descontos.toLocaleString('ja-JP') : '0'}</div>
-              <div class="bento-sub">Mês atual</div>
+              <div class="bento-label">${t('dashboard.discounts', {}, locale)}</div>
+              <div class="bento-value">${formatCurrency(cm.total_descontos > 0 ? cm.total_descontos : 0, locale)}</div>
+              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
             </div>
             <div class="bento-card bento-card-green bento-card-highlight">
               <div class="bento-icon bento-icon-green">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               </div>
-              <div class="bento-label">Valor Líquido</div>
-              <div class="bento-value">¥${cm.total_liquido !== 0 ? cm.total_liquido.toLocaleString('ja-JP') : '0'}</div>
-              <div class="bento-sub">Mês atual</div>
+              <div class="bento-label">${t('dashboard.netValue', {}, locale)}</div>
+              <div class="bento-value">${formatCurrency(cm.total_liquido !== 0 ? cm.total_liquido : 0, locale)}</div>
+              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
             </div>
           </div>
 
           <div class="chart-section card">
-            <h2 class="section-title">Ganhos Líquidos — Ano ${currentYear}</h2>
+            <h2 class="section-title">${t('dashboard.chartTitle', { year: currentYear }, locale)}</h2>
             <div class="chart-container">
               ${chartBars}
             </div>
           </div>
 
           <div class="annual-table card">
-            <h2 class="section-title">Resumo Anual ${currentYear}</h2>
+            <h2 class="section-title">${t('dashboard.annualTitle', { year: currentYear }, locale)}</h2>
             <table class="summary-table">
               <thead>
                 <tr>
-                  <th>Mês</th>
-                  <th class="col-num">Hs</th>
-                  <th class="col-num">Bruto</th>
-                  <th class="col-num">Desc.</th>
-                  <th class="col-num">Líq.</th>
+                  <th>${t('dashboard.colMonth', {}, locale)}</th>
+                  <th class="col-num"><span class="month-full">${t('dashboard.colHoursFull', {}, locale)}</span><span class="month-short">${t('dashboard.colHoursShort', {}, locale)}</span></th>
+                  <th class="col-num">${t('dashboard.colGross', {}, locale)}</th>
+                  <th class="col-num"><span class="month-full">${t('dashboard.colDiscountFull', {}, locale)}</span><span class="month-short">${t('dashboard.colDiscountShort', {}, locale)}</span></th>
+                  <th class="col-num"><span class="month-full">${t('dashboard.colNetFull', {}, locale)}</span><span class="month-short">${t('dashboard.colNetShort', {}, locale)}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -227,42 +243,41 @@ export async function renderDashboard(app) {
               </tbody>
               <tfoot>
                 <tr class="summary-total-row">
-                  <td><strong>Total</strong></td>
-                  <td class="col-num"><strong>${annualHoras > 0 ? formatHours(annualHoras) : '—'}</strong></td>
-                  <td class="col-num"><strong>¥${annualBruto > 0 ? annualBruto.toLocaleString('ja-JP') : '0'}</strong></td>
-                  <td class="col-num col-discount"><strong>¥${annualDescontos > 0 ? annualDescontos.toLocaleString('ja-JP') : '0'}</strong></td>
-                  <td class="col-num ${annualLiquido >= 0 ? 'col-positive' : 'col-negative'}"><strong>¥${annualLiquido !== 0 ? annualLiquido.toLocaleString('ja-JP') : '0'}</strong></td>
+                  <td><strong>${t('dashboard.total', {}, locale)}</strong></td>
+                  <td class="col-num"><strong>${annualHoras > 0 ? formatHours(annualHoras, locale) : '—'}</strong></td>
+                  <td class="col-num"><strong>${formatCurrency(annualBruto > 0 ? annualBruto : 0, locale)}</strong></td>
+                  <td class="col-num col-discount"><strong>${formatCurrency(annualDescontos > 0 ? annualDescontos : 0, locale)}</strong></td>
+                  <td class="col-num ${annualLiquido >= 0 ? 'col-positive' : 'col-negative'}"><strong>${formatCurrency(annualLiquido !== 0 ? annualLiquido : 0, locale)}</strong></td>
                 </tr>
               </tfoot>
             </table>
           </div>
 
           <div class="quick-actions">
-            <h2 class="section-title">Atalhos Rápidos</h2>
             <div class="quick-actions-grid">
               <a href="#/registro-horas" class="quick-btn">
                 <div class="quick-btn-icon quick-btn-blue">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 </div>
-                <span>Registrar Horas</span>
+                <span>${t('dashboard.quickRegister', {}, locale)}</span>
               </a>
               <a href="#/recibos" class="quick-btn">
                 <div class="quick-btn-icon quick-btn-amber">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                 </div>
-                <span>Fotografar Recibo</span>
+                <span>${t('dashboard.quickReceipt', {}, locale)}</span>
               </a>
               <a href="#/despesas" class="quick-btn">
                 <div class="quick-btn-icon quick-btn-emerald">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                 </div>
-                <span>Ver Despesas</span>
+                <span>${t('sidebar.nav.despesas', {}, locale)}</span>
               </a>
               <a href="#/declaracao" class="quick-btn">
                 <div class="quick-btn-icon quick-btn-rose">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                 </div>
-                <span>Declaração Fiscal</span>
+                <span>${t('dashboard.quickTax', {}, locale)}</span>
               </a>
             </div>
           </div>
@@ -272,7 +287,7 @@ export async function renderDashboard(app) {
     </div>
   `;
 
-  bindSidebarEvents();
+  bindSidebarEvents(() => renderDashboard(app));
 
   // Event: clickable summary rows → navigate to registro-horas with month
   document.querySelectorAll('.summary-row').forEach(row => {

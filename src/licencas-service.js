@@ -4,61 +4,75 @@
  */
 
 import { supabase } from './supabaseClient.js';
+import { getLocale, t } from './i18n.js';
 
 const STORAGE_CHAVES_KEY = 'keiro_chaves_licenca';
 const STORAGE_USER_LICENCAS_KEY = 'keiro_user_licencas';
 const STORAGE_ADMIN_CONFIG_KEY = 'keiro_admin_config';
 
-// Chaves demo pré-configuradas para testes imediatos
-const CHAVES_DEMO_INICIAIS = [
-  {
-    id: 'chave-demo-ges-001',
-    codigo: 'KEIRO-GES-9A21-7F40-PRO1',
-    tipo_plano: 'gestor_ilimitado',
-    nome_plano: 'Gestor Ilimitado (管理者 無制限)',
-    limite_trabalhadores: null, // null = sem limite
-    status: 'disponivel', // 'disponivel' | 'utilizada' | 'revogada'
-    nota_cliente: 'Chave Demo Inicial (Gestor)',
-    criado_em: new Date(Date.now() - 86400000 * 2).toISOString(),
-    criado_por: 'sistema',
-    utilizada_por: null,
-    utilizada_por_email: null,
-    utilizada_em: null
-  },
-  {
-    id: 'chave-demo-ges-002',
-    codigo: 'KEIRO-GES-3B88-11EC-PRO2',
-    tipo_plano: 'gestor_ilimitado',
-    nome_plano: 'Gestor Ilimitado (管理者 無制限)',
-    limite_trabalhadores: null,
-    status: 'disponivel',
-    nota_cliente: 'Chave Reserva - Empreiteira Tanaka',
-    criado_em: new Date(Date.now() - 86400000 * 1).toISOString(),
-    criado_por: 'sistema',
-    utilizada_por: null,
-    utilizada_por_email: null,
-    utilizada_em: null
-  },
-  {
-    id: 'chave-demo-ind-001',
-    codigo: 'KEIRO-IND-4C92-00FA-PRO1',
-    tipo_plano: 'individual_pro',
-    nome_plano: 'Individual PRO (個人 PRO)',
-    limite_trabalhadores: null,
-    status: 'disponivel',
-    nota_cliente: 'Chave Demo Inicial (Individual)',
-    criado_em: new Date(Date.now() - 86400000 * 3).toISOString(),
-    criado_por: 'sistema',
-    utilizada_por: null,
-    utilizada_por_email: null,
-    utilizada_em: null
+function resolvePlanName(tipoPlano, limiteTrabalhadores = null, locale = getLocale()) {
+  if (tipoPlano === 'individual_pro') {
+    return t('licencas.proIndividual', {}, locale);
   }
-];
+  if (limiteTrabalhadores) {
+    return t('licencas.customGestor', { limit: limiteTrabalhadores }, locale);
+  }
+  return t('licencas.proGestor', {}, locale);
+}
+
+// Chaves demo pré-configuradas para testes imediatos
+function getDemoChaves(locale = getLocale()) {
+  return [
+    {
+      id: 'chave-demo-ges-001',
+      codigo: 'KEIRO-GES-9A21-7F40-PRO1',
+      tipo_plano: 'gestor_ilimitado',
+      nome_plano: t('licencas.proGestor', {}, locale),
+      limite_trabalhadores: null, // null = sem limite
+      status: 'disponivel', // 'disponivel' | 'utilizada' | 'revogada'
+      nota_cliente: t('licencas.demoNoteGestor1', {}, locale),
+      criado_em: new Date(Date.now() - 86400000 * 2).toISOString(),
+      criado_por: 'sistema',
+      utilizada_por: null,
+      utilizada_por_email: null,
+      utilizada_em: null
+    },
+    {
+      id: 'chave-demo-ges-002',
+      codigo: 'KEIRO-GES-3B88-11EC-PRO2',
+      tipo_plano: 'gestor_ilimitado',
+      nome_plano: t('licencas.proGestor', {}, locale),
+      limite_trabalhadores: null,
+      status: 'disponivel',
+      nota_cliente: t('licencas.demoNoteGestor2', {}, locale),
+      criado_em: new Date(Date.now() - 86400000 * 1).toISOString(),
+      criado_por: 'sistema',
+      utilizada_por: null,
+      utilizada_por_email: null,
+      utilizada_em: null
+    },
+    {
+      id: 'chave-demo-ind-001',
+      codigo: 'KEIRO-IND-4C92-00FA-PRO1',
+      tipo_plano: 'individual_pro',
+      nome_plano: t('licencas.proIndividual', {}, locale),
+      limite_trabalhadores: null,
+      status: 'disponivel',
+      nota_cliente: t('licencas.demoNoteIndividual', {}, locale),
+      criado_em: new Date(Date.now() - 86400000 * 3).toISOString(),
+      criado_por: 'sistema',
+      utilizada_por: null,
+      utilizada_por_email: null,
+      utilizada_em: null
+    }
+  ];
+}
 
 /**
  * Inicializa a lista de chaves em memória/localStorage
  */
 export function getStoredChaves() {
+  const locale = getLocale();
   try {
     const raw = localStorage.getItem(STORAGE_CHAVES_KEY);
     if (raw) {
@@ -68,11 +82,12 @@ export function getStoredChaves() {
   } catch (e) {
     console.warn('Erro ao carregar chaves do cache local:', e);
   }
+  const defaults = getDemoChaves(locale);
   // Se não existir, salva as chaves demo iniciais
   try {
-    localStorage.setItem(STORAGE_CHAVES_KEY, JSON.stringify(CHAVES_DEMO_INICIAIS));
+    localStorage.setItem(STORAGE_CHAVES_KEY, JSON.stringify(defaults));
   } catch (e) { }
-  return CHAVES_DEMO_INICIAIS;
+  return defaults;
 }
 
 /**
@@ -136,9 +151,8 @@ export async function criarNovaChave({
   const codigo = gerarCodigoChave(tipoPlano);
   const id = 'key-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
 
-  const nomePlano = tipoPlano === 'individual_pro'
-    ? 'Individual PRO (個人 PRO)'
-    : (limiteTrabalhadores ? `Gestor Cota Personalizada (${limiteTrabalhadores} cadastros)` : 'Gestor Ilimitado (管理者 無制限)');
+  const locale = getLocale();
+  const nomePlano = resolvePlanName(tipoPlano, limiteTrabalhadores, locale);
 
   const novaChave = {
     id,
@@ -147,7 +161,7 @@ export async function criarNovaChave({
     nome_plano: nomePlano,
     limite_trabalhadores: limiteTrabalhadores ? parseInt(limiteTrabalhadores, 10) : null,
     status: 'disponivel',
-    nota_cliente: clienteNota.trim() || 'Sem observações',
+    nota_cliente: clienteNota.trim() || t('licencas.defaultClientNote', {}, locale),
     criado_em: new Date().toISOString(),
     criado_por: criadoPor,
     utilizada_por: null,
@@ -272,12 +286,14 @@ export async function excluirChave(chaveId) {
  * Valida e Ativa uma Chave para um Usuário (ANTI-FRAUDE: USO ÚNICO)
  */
 export async function ativarChaveUsuario({ codigo, user }) {
+  const locale = getLocale();
+
   if (!codigo || typeof codigo !== 'string') {
-    throw new Error('Informe o código da chave de ativação.');
+    throw new Error(t('licencas.errMissingKey', {}, locale));
   }
 
   if (!user || !user.id) {
-    throw new Error('Usuário não autenticado.');
+    throw new Error(t('licencas.errUnauthenticated', {}, locale));
   }
 
   const codigoFormatado = codigo.trim().toUpperCase();
@@ -302,12 +318,12 @@ export async function ativarChaveUsuario({ codigo, user }) {
   }
 
   if (!chaveEncontrada) {
-    throw new Error('Chave não encontrada. Verifique se digitou os caracteres corretamente.');
+    throw new Error(t('licencas.errNotFound', {}, locale));
   }
 
   // 2. Validação Anti-Fraude
   if (chaveEncontrada.status === 'revogada') {
-    throw new Error('Esta chave de ativação foi revogada pelo administrador e não é válida.');
+    throw new Error(t('licencas.errRevoked', {}, locale));
   }
 
   if (chaveEncontrada.status === 'utilizada') {
@@ -317,11 +333,11 @@ export async function ativarChaveUsuario({ codigo, user }) {
         sucesso: true,
         jaAtiva: true,
         chave: chaveEncontrada,
-        mensagem: 'Esta chave já está ativa na sua conta.'
+        mensagem: t('licencas.msgAlreadyActive', {}, locale)
       };
     }
     // Tentativa de reutilização por outra pessoa: BLOQUEADO
-    throw new Error('Esta chave já foi ativada por outra conta e não pode ser reutilizada (Regra Anti-Fraude de Uso Único). Entre em contato com o administrador.');
+    throw new Error(t('licencas.errAlreadyUsed', {}, locale));
   }
 
   // 3. Atualiza Chave como UTILIZADA
@@ -381,7 +397,7 @@ export async function ativarChaveUsuario({ codigo, user }) {
   return {
     sucesso: true,
     chave: chaveEncontrada,
-    mensagem: 'Chave ativada com sucesso! Seu acesso completo foi desbloqueado.'
+    mensagem: t('licencas.msgActivated', {}, locale)
   };
 }
 
@@ -389,12 +405,14 @@ export async function ativarChaveUsuario({ codigo, user }) {
  * Consulta o status do plano e limites do usuário atual
  */
 export async function obterStatusPlano(user, role = 'gestor', totalCadastrados = 0) {
+  const locale = getLocale();
+
   if (!user || !user.id) {
     return {
       plano: 'free',
       isPro: false,
       isAdmin: false,
-      nomePlano: role === 'gestor' ? 'Plano Básico (Gratuito)' : 'Plano Individual (Gratuito)',
+      nomePlano: role === 'gestor' ? t('licencas.freeGestor', {}, locale) : t('licencas.freeIndividual', {}, locale),
       limite: role === 'gestor' ? 5 : 1,
       totalCadastrados,
       restantes: Math.max(0, (role === 'gestor' ? 5 : 1) - totalCadastrados),
@@ -410,14 +428,14 @@ export async function obterStatusPlano(user, role = 'gestor', totalCadastrados =
       isPro: true,
       isAdmin: true,
       tipoPlano: 'admin_ilimitado',
-      nomePlano: 'Administrador (Acesso Total Ilimitado)',
+      nomePlano: t('licencas.adminUnlimited', {}, locale),
       limite: Infinity,
       isIlimitado: true,
       totalCadastrados,
       restantes: Infinity,
       atingiuLimite: false,
       percentualUso: 0,
-      chaveCodigo: 'ACESSO-ADMIN-MASTER',
+      chaveCodigo: t('licencas.adminCode', {}, locale),
       ativadaEm: new Date().toISOString()
     };
   }
@@ -435,9 +453,10 @@ export async function obterStatusPlano(user, role = 'gestor', totalCadastrados =
         .eq('id', user.id)
         .maybeSingle();
       if (data && data.is_pro) {
+        const tipoPlano = data.plano || 'gestor_ilimitado';
         licenca = {
-          tipo_plano: data.plano || 'gestor_ilimitado',
-          nome_plano: data.plano === 'individual_pro' ? 'Individual PRO' : 'Gestor Ilimitado',
+          tipo_plano: tipoPlano,
+          nome_plano: resolvePlanName(tipoPlano, data.limite_trabalhadores, locale),
           is_pro: true,
           limite_trabalhadores: data.limite_trabalhadores || null,
           chave_codigo: data.chave_licenca,
@@ -456,12 +475,13 @@ export async function obterStatusPlano(user, role = 'gestor', totalCadastrados =
     const atingiu = !isIlimitado && totalCadastrados >= limiteNum;
     const restantes = isIlimitado ? Infinity : Math.max(0, limiteNum - totalCadastrados);
     const percentual = isIlimitado ? 0 : Math.min(100, Math.round((totalCadastrados / limiteNum) * 100));
+    const effectiveType = licenca.tipo_plano || (role === 'gestor' ? 'gestor_ilimitado' : 'individual_pro');
 
     return {
       plano: 'pro',
       isPro: true,
       tipoPlano: licenca.tipo_plano,
-      nomePlano: licenca.nome_plano || (role === 'gestor' ? 'Gestor Ilimitado (PRO)' : 'Individual PRO'),
+      nomePlano: resolvePlanName(effectiveType, limiteCustom, locale),
       limite: limiteNum,
       isIlimitado,
       totalCadastrados,
@@ -485,7 +505,7 @@ export async function obterStatusPlano(user, role = 'gestor', totalCadastrados =
     plano: 'free',
     isPro: false,
     tipoPlano: 'free',
-    nomePlano: role === 'gestor' ? 'Plano Básico (Gratuito)' : 'Plano Individual (Gratuito)',
+    nomePlano: role === 'gestor' ? t('licencas.freeGestor', {}, locale) : t('licencas.freeIndividual', {}, locale),
     limite: limiteFree,
     isIlimitado: false,
     totalCadastrados,
