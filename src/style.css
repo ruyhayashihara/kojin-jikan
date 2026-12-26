@@ -6404,7 +6404,7 @@ body[data-role="gestor"] .mobile-topbar {
     position: sticky;
     top: 0;
     z-index: 2;
-    padding: 0.48rem 0.28rem;
+    padding: 0.6rem 0.25rem;
     font-size: 0.64rem;
     font-weight: 700;
     letter-spacing: 0.02em;
@@ -6420,14 +6420,15 @@ body[data-role="gestor"] .mobile-topbar {
     left: 0;
     z-index: 3;
     text-align: center;
-    padding-left: 0.35rem;
-    padding-right: 0.35rem;
+    padding-left: 0.75rem;
+    padding-right: 0.45rem;
     border-right: 1px solid rgba(15, 23, 42, 0.06);
   }
 
   .timesheet-table thead th:last-child {
     text-align: right;
-    padding-right: 0.5rem;
+    padding-left: 0.35rem;
+    padding-right: 0.75rem;
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table thead th {
@@ -6489,12 +6490,18 @@ body[data-role="gestor"] .mobile-topbar {
 
   .timesheet-table tbody td {
     display: table-cell;
-    padding: 0.34rem 0.26rem;
+    padding: 0.38rem 0.22rem;
     text-align: center;
     vertical-align: middle;
     white-space: nowrap;
     border-bottom: 1px solid rgba(15, 23, 42, 0.06);
     color: var(--color-text);
+  }
+
+  .timesheet-table tbody td:last-child,
+  .timesheet-table tbody td.col-subtotal {
+    padding-left: 0.35rem;
+    padding-right: 0.75rem;
   }
 
   :is([data-theme="dark"], .dark) .timesheet-table tbody td {
@@ -6511,8 +6518,8 @@ body[data-role="gestor"] .mobile-topbar {
     position: sticky;
     left: 0;
     z-index: 1;
-    min-width: 44px;
-    padding: 0.3rem 0.35rem;
+    min-width: 48px;
+    padding: 0.36rem 0.45rem 0.36rem 0.75rem;
     text-align: center;
     font-weight: 700;
     font-size: 0.72rem;
@@ -6587,7 +6594,6 @@ body[data-role="gestor"] .mobile-topbar {
   /* Right-aligned currency subtotal */
   .timesheet-table tbody td.col-subtotal {
     text-align: right;
-    padding-right: 0.5rem;
     font-weight: 700;
     font-size: 0.73rem;
     color: var(--color-text);
