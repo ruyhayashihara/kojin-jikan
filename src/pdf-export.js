@@ -344,9 +344,7 @@ export async function exportarMesPDF({
   const periodFormatted = isCustomRange
     ? gt('pdfExport.periodRangeFormat', { month: monthFormatted, range: rangeFormatted }, locale)
     : monthFormatted;
-  const filePeriodPart = isCustomRange
-    ? `${inicio}_a_${fim}`
-    : `${ano}_${String(mes).padStart(2, '0')}`;
+  const pdfTitle = `${ano}-${String(mes).padStart(2, '0')}`;
   const showCycleNote = isCustomRange;
 
   // 7. Montagem do HTML para impressão / PDF
@@ -403,7 +401,7 @@ export async function exportarMesPDF({
 <html lang="${htmlLang}">
 <head>
   <meta charset="utf-8">
-  <title>${escapeHtml(gt('pdfExport.docFilePrefix', {}, locale))}_${filePeriodPart}_${escapeHtml(nomeUsuario)}</title>
+  <title>${escapeHtml(pdfTitle)}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -794,6 +792,7 @@ export async function exportarMesPDF({
       printWindow.document.open();
       printWindow.document.write(html);
       printWindow.document.close();
+      printWindow.document.title = pdfTitle;
       return;
     } catch (e) { }
   }
@@ -819,9 +818,18 @@ export async function exportarMesPDF({
   iframe.contentWindow.document.write(html);
   iframe.contentWindow.document.close();
   setTimeout(() => {
+    const previousTitle = document.title;
+    document.title = pdfTitle;
+    const restoreTitle = () => {
+      document.title = previousTitle;
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
     iframe.contentWindow.focus();
     iframe.contentWindow.print();
-    setTimeout(() => iframe.remove(), 60000);
+    setTimeout(() => {
+      restoreTitle();
+      iframe.remove();
+    }, 60000);
   }, 400);
 }
 
