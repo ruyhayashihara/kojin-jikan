@@ -663,7 +663,7 @@ export async function exportarMesPDF({
       📄 <strong>${escapeHtml(gt('pdfExport.toolbarLabel', {}, locale))}</strong> ${escapeHtml(periodFormatted)} — ${escapeHtml(nomeUsuario)}
     </div>
     <div style="display: flex; gap: 8px;">
-      <button class="no-print-btn" onclick="window.print();">
+      <button class="no-print-btn" onclick="document.title=${escapeHtml(JSON.stringify(pdfTitle))};window.print();">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
         ${escapeHtml(gt('pdfExport.printBtn', {}, locale))}
       </button>
@@ -769,12 +769,21 @@ export async function exportarMesPDF({
   </div>
 
   <script>
+    const __pdfTitle = ${JSON.stringify(pdfTitle)};
+    document.title = __pdfTitle;
     // Dispara a impressão automaticamente ao carregar a página
-    window.addEventListener('DOMContentLoaded', () => {
+    const __triggerPrint = () => {
+      document.title = __pdfTitle;
       setTimeout(() => {
+        document.title = __pdfTitle;
         window.print();
       }, 350);
-    });
+    };
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', __triggerPrint, { once: true });
+    } else {
+      __triggerPrint();
+    }
   </script>
 </body>
 </html>`;
@@ -820,10 +829,16 @@ export async function exportarMesPDF({
   setTimeout(() => {
     const previousTitle = document.title;
     document.title = pdfTitle;
+    let restored = false;
     const restoreTitle = () => {
-      document.title = previousTitle;
+      if (restored) return;
+      restored = true;
+      if (document.title === pdfTitle) {
+        document.title = previousTitle;
+      }
     };
     window.addEventListener('afterprint', restoreTitle, { once: true });
+    iframe.contentWindow?.addEventListener('afterprint', restoreTitle, { once: true });
     iframe.contentWindow.focus();
     iframe.contentWindow.print();
     setTimeout(() => {

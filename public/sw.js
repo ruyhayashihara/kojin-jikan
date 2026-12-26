@@ -1,5 +1,5 @@
 // Service Worker for マイ個人 (lightweight, auth & API safe)
-const CACHE_NAME = 'mykojin-shell-v3-1';
+const CACHE_NAME = 'mykojin-shell-v3-2';
 const SHELL_ASSETS = [
   './',
   './index.html',
