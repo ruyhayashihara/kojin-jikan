@@ -592,8 +592,10 @@ export async function renderConfiguracoes(app) {
     btn.textContent = ot('common.saving', {}, locale);
 
     const anoSelecionado = parseInt(document.getElementById('cfg-ano-fiscal').value, 10) || currentYear;
-    const regimeSelecionado = document.getElementById('cfg-regime').value;
-    const regimeAtualizado = { ...(perfil?.regime_por_ano || {}), [String(anoSelecionado)]: regimeSelecionado };
+    const regimeSelecionado = document.getElementById('cfg-regime').value || null;
+    const regimeAtualizado = regimeSelecionado
+      ? { ...(perfil?.regime_por_ano || {}), [String(anoSelecionado)]: regimeSelecionado }
+      : { ...(perfil?.regime_por_ano || {}) };
 
     const rawRatioPct = Number(document.getElementById('cfg-apportionment-ratio').value);
     const clampedPct = Number.isFinite(rawRatioPct) ? Math.max(0, Math.min(100, rawRatioPct)) : 100;
