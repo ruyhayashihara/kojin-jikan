@@ -1,6 +1,14 @@
 import { supabase } from './supabaseClient.js';
 import { getLocale, getIntlLocale, LOCALE_META, MONTHS_FULL } from './i18n.js';
 import { gt, getPdfWeekdays } from './locales/gestor-i18n.js';
+import {
+  normalizeCicloDiaInicio,
+  readCicloDiaInicio,
+  getCycleBounds,
+  listCycleDates,
+  formatCycleRange,
+  resolveSavedPeriodBounds,
+} from './cycle-utils.js';
 
 function timeToDecimal(timeStr) {
   if (!timeStr) return 0;
@@ -63,7 +71,19 @@ function calcHorasNoturnas(entrada, saida, intervaloMinutos = 0) {
 /**
  * Exporta folha de ponto e resumo mensal em formato PDF profissional
  */
-export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, registros = null, descontos = null, valorHora = null, targetWindow = null }) {
+export async function exportarMesPDF({
+  ano,
+  mes,
+  userId = null,
+  perfil = null,
+  registros = null,
+  descontos = null,
+  valorHora = null,
+  targetWindow = null,
+  periodoInicio = null,
+  periodoFim = null,
+  cicloDiaInicio = null,
+}) {
   const locale = getLocale();
   const intlLocale = getIntlLocale(locale);
   const htmlLang = LOCALE_META[locale]?.htmlLang || 'pt-BR';
@@ -91,22 +111,68 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     }
   }
 
-  // 2. Carrega registros diários se não foram fornecidos
+  // 2. Resolve ciclo e carrega resumo mensal gravado para obter limites salvos (A2/A6)
+  const effectiveCiclo = cicloDiaInicio !== null && cicloDiaInicio !== undefined
+    ? normalizeCicloDiaInicio(cicloDiaInicio)
+    : readCicloDiaInicio(finalPerfil, finalUserId);
+
+  let resumoGravado = null;
+  try {
+    const { data } = await supabase
+      .from('resumo_mensal')
+      .select('*')
+      .eq('usuario_id', finalUserId)
+      .eq('ano', ano)
+      .eq('mes', mes)
+      .maybeSingle();
+    resumoGravado = data;
+  } catch (e) { }
+
+  let inicio;
+  let fim;
+  if (periodoInicio && periodoFim) {
+    inicio = String(periodoInicio).slice(0, 10);
+    fim = String(periodoFim).slice(0, 10);
+  } else if (resumoGravado) {
+    const savedBounds = resolveSavedPeriodBounds(resumoGravado, ano, mes);
+    inicio = savedBounds.inicio;
+    fim = savedBounds.fim;
+  } else {
+    const cycleBounds = getCycleBounds(ano, mes, effectiveCiclo);
+    inicio = cycleBounds.inicio;
+    fim = cycleBounds.fim;
+  }
+
+  const calendarBounds = getCycleBounds(ano, mes, 1);
+  const isCustomRange = inicio !== calendarBounds.inicio || fim !== calendarBounds.fim;
+  const crossesMonths = inicio.slice(0, 7) !== fim.slice(0, 7);
+
+  // 3. Carrega registros diários pelo intervalo real [inicio, fim] (chave YYYY-MM-DD anti-colisão)
   let mapRegistros = {};
   if (registros && typeof registros === 'object') {
-    mapRegistros = registros;
+    Object.entries(registros).forEach(([k, r]) => {
+      if (!r) return;
+      if (/^\d{4}-\d{2}-\d{2}/.test(k)) {
+        mapRegistros[k.slice(0, 10)] = r;
+      } else if (r.data && /^\d{4}-\d{2}-\d{2}/.test(String(r.data))) {
+        mapRegistros[String(r.data).slice(0, 10)] = r;
+      } else if (/^\d{1,2}$/.test(k)) {
+        const dd = String(k).padStart(2, '0');
+        mapRegistros[`${ano}-${String(mes).padStart(2, '0')}-${dd}`] = r;
+      }
+    });
   } else {
     try {
       const { data } = await supabase
         .from('registro_diario')
         .select('*')
         .eq('usuario_id', finalUserId)
-        .eq('ano', ano)
-        .eq('mes', mes);
+        .gte('data', inicio)
+        .lte('data', fim);
       if (data) {
         data.forEach(r => {
-          const d = r.data ? parseInt(r.data.split('-')[2], 10) : new Date(r.data).getDate();
-          mapRegistros[d] = r;
+          const dateKey = r.data ? String(r.data).slice(0, 10) : '';
+          if (dateKey) mapRegistros[dateKey] = r;
         });
       }
     } catch (e) {
@@ -114,7 +180,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     }
   }
 
-  // 3. Carrega descontos mensais se não foram fornecidos
+  // 4. Carrega descontos mensais se não foram fornecidos
   let listDescontos = [];
   if (Array.isArray(descontos)) {
     listDescontos = descontos;
@@ -132,24 +198,11 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     }
   }
 
-  // 4. Carrega resumo mensal gravado se houver
-  let resumoGravado = null;
-  try {
-    const { data } = await supabase
-      .from('resumo_mensal')
-      .select('*')
-      .eq('usuario_id', finalUserId)
-      .eq('ano', ano)
-      .eq('mes', mes)
-      .maybeSingle();
-    resumoGravado = data;
-  } catch (e) { }
-
   const taxaPadrao = valorHora !== null && valorHora !== undefined
     ? Number(valorHora)
     : (resumoGravado?.valor_hora || finalPerfil.valor_hora_padrao || 0);
 
-  const daysInMonth = new Date(ano, mes, 0).getDate();
+  const cycleDates = listCycleDates(inicio, fim);
 
   // 5. Processamento dos dias
   let totalHorasMes = 0;
@@ -160,10 +213,17 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
   const rowsData = [];
 
-  for (let d = 1; d <= daysInMonth; d++) {
-    const dateObj = new Date(ano, mes - 1, d);
-    const dow = dateObj.getDay(); // 0 = Dom, 6 = Sáb
-    const record = mapRegistros[d];
+  for (const dateStr of cycleDates) {
+    const [yStr, mStr, dStr] = dateStr.split('-');
+    const yNum = parseInt(yStr, 10);
+    const mNum = parseInt(mStr, 10);
+    const dNum = parseInt(dStr, 10);
+    const dateObj = new Date(Date.UTC(yNum, mNum - 1, dNum));
+    const dow = dateObj.getUTCDay(); // 0 = Dom, 6 = Sáb
+    const dayLabel = crossesMonths
+      ? (locale === 'jp' || locale === 'en' ? `${mStr}/${dStr}` : `${dStr}/${mStr}`)
+      : String(dNum);
+    const record = mapRegistros[dateStr];
 
     let entrada = '';
     let saida = '';
@@ -230,7 +290,9 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     }
 
     rowsData.push({
-      dia: d,
+      dateStr,
+      dia: dNum,
+      dayLabel,
       dow,
       dowLabel: WEEKDAYS_SHORT[dow],
       isWeekend: dow === 0 || dow === 6,
@@ -277,7 +339,15 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
   const myNumber = finalPerfil.my_number ? `${myNumberLabel}: ***-****-${finalPerfil.my_number.slice(-4)}` : '';
   const numInvoice = finalPerfil.numero_invoice ? `${invoiceLabel}: ${finalPerfil.numero_invoice}` : '';
   const dataHoje = new Date().toLocaleDateString(intlLocale);
-  const periodFormatted = locale === 'jp' ? `${ano}年 ${mes}月` : `${MESES_NOME[mes - 1]} ${ano}`;
+  const monthFormatted = locale === 'jp' ? `${ano}年 ${mes}月` : `${MESES_NOME[mes - 1]} ${ano}`;
+  const rangeFormatted = formatCycleRange(inicio, fim, locale);
+  const periodFormatted = isCustomRange
+    ? gt('pdfExport.periodRangeFormat', { month: monthFormatted, range: rangeFormatted }, locale)
+    : monthFormatted;
+  const filePeriodPart = isCustomRange
+    ? `${inicio}_a_${fim}`
+    : `${ano}_${String(mes).padStart(2, '0')}`;
+  const showCycleNote = isCustomRange;
 
   // 7. Montagem do HTML para impressão / PDF
   const rowsHtml = rowsData.map(r => {
@@ -288,7 +358,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 
     return `
       <tr class="${r.total > 0 ? 'row-worked' : 'row-empty'} ${dayClass}">
-        <td class="col-center col-day" style="font-weight: 600; color: ${dayColor};">${r.dia} (${escapeHtml(r.dowLabel)})</td>
+        <td class="col-center col-day" style="font-weight: 600; color: ${dayColor};">${escapeHtml(r.dayLabel)} (${escapeHtml(r.dowLabel)})</td>
         <td class="col-center col-nowrap">${r.entrada}</td>
         <td class="col-center col-nowrap">${r.saida}</td>
         <td class="col-center col-nowrap">${r.intervalo}</td>
@@ -333,7 +403,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
 <html lang="${htmlLang}">
 <head>
   <meta charset="utf-8">
-  <title>${escapeHtml(gt('pdfExport.docFilePrefix', {}, locale))}_${ano}_${String(mes).padStart(2, '0')}_${escapeHtml(nomeUsuario)}</title>
+  <title>${escapeHtml(gt('pdfExport.docFilePrefix', {}, locale))}_${filePeriodPart}_${escapeHtml(nomeUsuario)}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -422,6 +492,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
       font-size: 8pt;
       color: #475569;
       line-height: 1.35;
+      font-variant-numeric: tabular-nums;
     }
     .meta-box strong { color: #0f172a; font-size: 8.5pt; }
 
@@ -458,6 +529,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
       font-weight: 700;
       color: #0f172a;
       line-height: 1.2;
+      font-variant-numeric: tabular-nums;
     }
     .sc-val.accent { color: #047857; }
     .sc-sub {
@@ -610,6 +682,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
         </td>
         <td class="meta-box">
           <div><strong>${escapeHtml(gt('pdfExport.periodLabel', {}, locale))}</strong> ${escapeHtml(periodFormatted)}</div>
+          ${showCycleNote ? `<div style="font-size: 6.8pt; color: #64748b; margin-top: 1px;">${escapeHtml(gt('pdfExport.cycleNote', {}, locale))}</div>` : ''}
           <div><strong>${escapeHtml(gt('pdfExport.nameLabel', {}, locale))}</strong> ${escapeHtml(nomeUsuario)}</div>
           ${finalPerfil.codigo_trabalhador ? `<div><strong>${escapeHtml(gt('pdfExport.idLabel', {}, locale))}</strong> ${escapeHtml(finalPerfil.codigo_trabalhador)}</div>` : ''}
           ${taxaPadrao > 0 ? `<div><strong>${escapeHtml(gt('pdfExport.rateLabel', {}, locale))}</strong> ¥${taxaPadrao.toLocaleString('ja-JP')}${escapeHtml(gt('pdfExport.rateUnit', {}, locale))}</div>` : ''}
@@ -656,7 +729,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
     <table class="data-table">
       <thead>
         <tr>
-          <th class="col-nowrap" style="width: 10.5%;">${escapeHtml(gt('pdfExport.colDay', {}, locale))}</th>
+          <th class="col-nowrap" style="width: ${crossesMonths ? '12.5%' : '10.5%'};">${escapeHtml(gt('pdfExport.colDay', {}, locale))}</th>
           <th class="col-nowrap" style="width: 8%;">${escapeHtml(gt('pdfExport.colIn', {}, locale))}</th>
           <th class="col-nowrap" style="width: 8.5%;">${escapeHtml(gt('pdfExport.colOut', {}, locale))}</th>
           <th class="col-nowrap" style="width: 6.5%;">${escapeHtml(gt('pdfExport.colBreak', {}, locale))}</th>
@@ -664,7 +737,7 @@ export async function exportarMesPDF({ ano, mes, userId = null, perfil = null, r
           <th style="width: 9.5%;">${escapeHtml(gt('pdfExport.colExtra', {}, locale))}</th>
           <th style="width: 9.5%;">${escapeHtml(gt('pdfExport.colNight', {}, locale))}</th>
           <th class="col-nowrap" style="width: 11%;">${escapeHtml(gt('pdfExport.colSubtotal', {}, locale))}</th>
-          <th style="width: 30%;">${escapeHtml(gt('pdfExport.colNotes', {}, locale))}</th>
+          <th style="width: ${crossesMonths ? '28%' : '30%'};">${escapeHtml(gt('pdfExport.colNotes', {}, locale))}</th>
         </tr>
       </thead>
       <tbody>

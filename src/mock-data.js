@@ -733,20 +733,26 @@ export function initMockYearRecordsForAll(workers, userId, locale = getLocale())
 }
 
 /**
- * Carrega registros diários de um trabalhador para o mês e ano especificados
+ * Carrega registros diários de um trabalhador para o mês/ano ou intervalo personalizado de ciclo
  */
-export async function getRegistrosForWorkerMonth(workerId, userId, year, month, supabase) {
+export async function getRegistrosForWorkerMonth(workerId, userId, year, month, supabase, periodRange = null) {
   if (!workerId) return [];
 
-  // 1. Tenta Supabase filtrado por trabalhador
+  const mm = String(month).padStart(2, '0');
+  const lastDay = String(new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()).padStart(2, '0');
+  const hasCustomRange = Boolean(periodRange?.inicio && periodRange?.fim);
+  const inicio = hasCustomRange ? periodRange.inicio : `${year}-${mm}-01`;
+  const fim = hasCustomRange ? periodRange.fim : `${year}-${mm}-${lastDay}`;
+
+  // 1. Tenta Supabase filtrado por trabalhador e intervalo real de datas
   try {
     if (supabase) {
       const { data, error } = await supabase
         .from('registro_diario')
         .select('*')
         .eq('trabalhador_id', workerId)
-        .eq('ano', year)
-        .eq('mes', month);
+        .gte('data', inicio)
+        .lte('data', fim);
       if (!error && data && data.length > 0) {
         return data;
       }
@@ -755,10 +761,9 @@ export async function getRegistrosForWorkerMonth(workerId, userId, year, month, 
 
   // 2. Busca local no cache exclusivo deste usuário
   const allRecords = getStoredRegistros(userId) || {};
-  const prefix = `${year}-${String(month).padStart(2, '0')}`;
   const matched = [];
   Object.values(allRecords).forEach(r => {
-    if (r.trabalhador_id === workerId && r.data && r.data.startsWith(prefix)) {
+    if (r.trabalhador_id === workerId && r.data && r.data >= inicio && r.data <= fim) {
       matched.push(r);
     }
   });

@@ -7,8 +7,15 @@ import { getLocale, getIntlLocale, MONTHS_SHORT, MONTHS_FULL, renderLangSwitcher
 import { ot } from '../locales/ops-i18n.js';
 import { tt } from '../locales/tax-i18n.js';
 import { LAYOUT_VERSIONS, getLayoutVersion, setLayoutVersion } from '../layout-theme.js';
-
-const TAX_PROFILE_STORAGE_PREFIX = 'keiro_tax_profile_';
+import {
+  TAX_PROFILE_STORAGE_PREFIX,
+  normalizeCicloDiaInicio,
+  getLocalTodayDateStr,
+  getCycleForDate,
+  formatCycleRange,
+  getDerivedEndDayHint,
+  readCicloDiaInicio,
+} from '../cycle-utils.js';
 
 const EXTENDED_TAX_PROFILE_KEYS = [
   'blue_return_tier',
@@ -21,6 +28,7 @@ const EXTENDED_TAX_PROFILE_KEYS = [
   'business_apportionment_ratio',
   'prior_prior_year_revenue',
   'has_carryforward_loss',
+  'ciclo_dia_inicio',
 ];
 
 // Localized helper for concise labels not present in tax-i18n.js
@@ -149,6 +157,27 @@ export async function renderConfiguracoes(app) {
   const localTax = readLocalTaxProfile(userId);
   let perfil = mergeTaxProfile(dbPerfil, localTax);
   const hasLocalOnlyTax = Object.keys(localTax).length > 0 && dbPerfil && dbPerfil.blue_return_tier === undefined;
+  const hasLocalOnlyCycle = localTax?.ciclo_dia_inicio !== undefined && dbPerfil && dbPerfil.ciclo_dia_inicio === undefined;
+
+  let initialCicloDiaInicio = readCicloDiaInicio(dbPerfil, userId);
+  const buildCyclePreviewText = (dayVal) => {
+    const hint = getDerivedEndDayHint(dayVal);
+    if (hint.isCalendarMonth) {
+      return ot('configuracoes.cyclePreviewCalendar', {}, locale);
+    }
+    const active = getCycleForDate(getLocalTodayDateStr(), hint.startDay);
+    const range = formatCycleRange(active.inicio, active.fim, locale);
+    return ot('configuracoes.cyclePreviewRange', {
+      start: hint.startDay,
+      end: hint.endDay,
+      range,
+    }, locale);
+  };
+  const cicloDayOptionsHtml = Array.from({ length: 31 }, (_, idx) => {
+    const d = idx + 1;
+    const label = d === 1 ? ot('configuracoes.cycleStartDayDefault', {}, locale) : String(d);
+    return `<option value="${d}" ${initialCicloDiaInicio === d ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+  }).join('');
 
   const currentYear = new Date().getFullYear();
   const anoFiscalAtual = perfil?.ano_fiscal_atual || currentYear;
@@ -238,6 +267,36 @@ export async function renderConfiguracoes(app) {
               <div class="form-group">
                 <label for="cfg-ano-fiscal">${ot('configuracoes.fiscalYearLabel', {}, locale)}</label>
                 <input type="number" id="cfg-ano-fiscal" placeholder="${currentYear}" value="${perfil?.ano_fiscal_atual || currentYear}" />
+              </div>
+            </div>
+
+            <!-- CICLO DA FOLHA / PONTO (締め日) -->
+            <div class="tax-form-section" style="margin-top: var(--space-6);">
+              <div class="tax-form-section-header">
+                <div>
+                  <h3>${escapeHtml(ot('configuracoes.cycleSectionTitle', {}, locale))}</h3>
+                  <p class="tax-form-section-desc">${escapeHtml(ot('configuracoes.cycleSectionSubtitle', {}, locale))}</p>
+                </div>
+                <span id="cfg-ciclo-local-badge" class="fiscal-badge fiscal-badge-info" style="display:${hasLocalOnlyCycle ? 'inline-flex' : 'none'};">${escapeHtml(loc('Salvo localmente', 'ローカル保存中', 'Saved locally', 'Guardado local', locale))}</span>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group" style="grid-column: 1 / -1;">
+                  <label for="cfg-ciclo-dia-inicio">${escapeHtml(ot('configuracoes.cycleStartDayLabel', {}, locale))}</label>
+                  <select id="cfg-ciclo-dia-inicio" style="font-variant-numeric: tabular-nums;">
+                    ${cicloDayOptionsHtml}
+                  </select>
+                  <small id="cfg-ciclo-preview" style="color: var(--color-text-secondary); font-size: 0.82rem; margin-top: 0.35rem; display: block; font-variant-numeric: tabular-nums;">
+                    ${escapeHtml(buildCyclePreviewText(initialCicloDiaInicio))}
+                  </small>
+                  <small id="cfg-ciclo-clamp-note" style="color: var(--color-text-secondary); font-size: 0.78rem; margin-top: 0.25rem; display: ${initialCicloDiaInicio >= 29 ? 'block' : 'none'};">
+                    ${escapeHtml(ot('configuracoes.cycleClampNote', {}, locale))}
+                  </small>
+                  <div id="cfg-ciclo-transition-warning" class="fiscal-warning" style="margin-top: 0.65rem; display: none;">
+                    <span>⚠️</span>
+                    <span>${escapeHtml(ot('configuracoes.cycleTransitionWarning', {}, locale))}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -489,6 +548,19 @@ export async function renderConfiguracoes(app) {
     if (ctClassGroup) ctClassGroup.style.opacity = isSimplified ? '1' : '0.55';
   });
 
+  // Live payroll cycle preview, clamp note, and informative transition warning
+  const cicloEl = document.getElementById('cfg-ciclo-dia-inicio');
+  const cicloPreviewEl = document.getElementById('cfg-ciclo-preview');
+  const cicloClampNoteEl = document.getElementById('cfg-ciclo-clamp-note');
+  const cicloTransitionWarnEl = document.getElementById('cfg-ciclo-transition-warning');
+  const cicloLocalBadgeEl = document.getElementById('cfg-ciclo-local-badge');
+  cicloEl?.addEventListener('change', () => {
+    const val = normalizeCicloDiaInicio(cicloEl.value);
+    if (cicloPreviewEl) cicloPreviewEl.textContent = buildCyclePreviewText(val);
+    if (cicloClampNoteEl) cicloClampNoteEl.style.display = val >= 29 ? 'block' : 'none';
+    if (cicloTransitionWarnEl) cicloTransitionWarnEl.style.display = val !== initialCicloDiaInicio ? 'flex' : 'none';
+  });
+
   // Live >¥10M prior-prior-year revenue warning
   const priorRevEl = document.getElementById('cfg-prior-prior-rev');
   const priorRevWarn = document.getElementById('cfg-prior-rev-warning');
@@ -530,6 +602,16 @@ export async function renderConfiguracoes(app) {
     const rawEmp = parseInt(document.getElementById('cfg-employee-count').value, 10);
     const rawPriorRev = Number(document.getElementById('cfg-prior-prior-rev').value);
     const rawClass = parseInt(document.getElementById('cfg-simplified-class').value, 10);
+    const rawCicloVal = document.getElementById('cfg-ciclo-dia-inicio')?.value;
+    const parsedCiclo = rawCicloVal === undefined || rawCicloVal === '' ? NaN : Number(rawCicloVal);
+    if (!Number.isInteger(parsedCiclo) || parsedCiclo < 1 || parsedCiclo > 31) {
+      errorDiv.textContent = ot('configuracoes.cycleStartDayError', {}, locale);
+      errorDiv.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = ot('configuracoes.saveBtn', {}, locale);
+      return;
+    }
+    const cicloDiaInicioSelecionado = normalizeCicloDiaInicio(parsedCiclo);
 
     const basePayload = {
       id: userId,
@@ -556,6 +638,7 @@ export async function renderConfiguracoes(app) {
       business_apportionment_ratio: ratioDecimal,
       prior_prior_year_revenue: Number.isFinite(rawPriorRev) && rawPriorRev >= 0 ? rawPriorRev : 0,
       has_carryforward_loss: Boolean(document.getElementById('cfg-carryforward-loss').checked),
+      ciclo_dia_inicio: cicloDiaInicioSelecionado,
     };
 
     try {
@@ -573,6 +656,9 @@ export async function renderConfiguracoes(app) {
 
         writeLocalTaxProfile(userId, extendedFields);
         perfil = { ...fullPayload };
+        initialCicloDiaInicio = cicloDiaInicioSelecionado;
+        if (cicloTransitionWarnEl) cicloTransitionWarnEl.style.display = 'none';
+        if (cicloLocalBadgeEl) cicloLocalBadgeEl.style.display = 'inline-flex';
 
         successDiv.textContent = loc(
           `${ot('configuracoes.saveSuccess', {}, locale)} (Perfil Fiscal estendido salvo localmente até a migração do banco ser aplicada.)`,
@@ -588,6 +674,9 @@ export async function renderConfiguracoes(app) {
         // Full DB save succeeded; keep local cache clear so DB stays authoritative
         removeLocalTaxProfile(userId);
         perfil = { ...fullPayload };
+        initialCicloDiaInicio = cicloDiaInicioSelecionado;
+        if (cicloTransitionWarnEl) cicloTransitionWarnEl.style.display = 'none';
+        if (cicloLocalBadgeEl) cicloLocalBadgeEl.style.display = 'none';
         successDiv.textContent = ot('configuracoes.saveSuccess', {}, locale);
         successDiv.style.display = 'block';
       }

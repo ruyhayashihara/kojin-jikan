@@ -8,6 +8,14 @@ import { bindDialogAccessibility } from './auth-utils.js';
 import { getLocale, LOCALE_META, MONTHS_FULL, formatCurrency, renderLangSwitcher, bindLangSwitcher, t } from './i18n.js';
 import { lt } from './locales/ledger-i18n.js';
 import { getLayoutVersion } from './layout-theme.js';
+import {
+  readCicloDiaInicio,
+  getCycleBounds,
+  getCycleForDate,
+  getLocalTodayDateStr,
+  formatCycleRange,
+  resolveSavedPeriodBounds
+} from './cycle-utils.js';
 
 let activeLocaleChangeHandler = null;
 let activeLayoutChangeHandler = null;
@@ -371,6 +379,7 @@ export function renderSidebar(activePage) {
               <span id="export-preview-title">—</span>
               <span id="export-preview-status" style="font-size: 0.75rem; font-weight: 600; color: var(--color-success);">${t('exportModal.loading')}</span>
             </div>
+            <div id="export-preview-range" style="font-size: 0.76rem; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; margin-top: -0.25rem;">—</div>
             <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; font-size: 0.82rem;">
               <div style="min-width: 0;"><span style="color: var(--color-text-muted);">${t('exportModal.workedHours')}</span> <strong id="export-preview-horas" style="color: var(--color-text);">0h</strong></div>
               <div style="min-width: 0;"><span style="color: var(--color-text-muted);">${t('exportModal.overtime')}</span> <strong id="export-preview-extras" style="color: var(--color-warning);">0h</strong></div>
@@ -647,6 +656,37 @@ export function bindSidebarEvents(onLocaleChange) {
     const currYear = now.getFullYear();
     const currMonth = now.getMonth() + 1;
 
+    let cachedCicloUserId = null;
+    let cachedCicloDiaInicio = 1;
+    let cicloLoadedForUser = false;
+    let selectorOverridden = false;
+    let activeExportBounds = null;
+    let activeExportCicloDiaInicio = 1;
+    let activeExportKey = null;
+    let previewRequestSeq = 0;
+
+    async function resolveUserCicloDiaInicio(user, forceRefresh = false) {
+      if (!user) return 1;
+      if (!forceRefresh && cicloLoadedForUser && cachedCicloUserId === user.id) {
+        return cachedCicloDiaInicio;
+      }
+      let dbPerfil = null;
+      try {
+        const { data, error } = await supabase
+          .from('perfil_usuario')
+          .select('ciclo_dia_inicio')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (!error) dbPerfil = data;
+      } catch {
+        // Fallback para localStorage / padrão 1 dentro de readCicloDiaInicio
+      }
+      cachedCicloUserId = user.id;
+      cachedCicloDiaInicio = readCicloDiaInicio(dbPerfil, user.id);
+      cicloLoadedForUser = true;
+      return cachedCicloDiaInicio;
+    }
+
     // Popula opções de ano
     if (selExpYear && selExpYear.children.length === 0) {
       for (let y = currYear - 3; y <= currYear + 1; y++) {
@@ -670,12 +710,14 @@ export function bindSidebarEvents(onLocaleChange) {
       });
     }
 
-    async function updateExportPreview() {
+    async function updateExportPreview(preloadedUser = null, preloadedCiclo = null) {
+      const reqId = ++previewRequestSeq;
       const currentLocale = getLocale();
       const mesesPreview = MONTHS_FULL[currentLocale] || MONTHS_FULL.pt;
-      const y = parseInt(selExpYear?.value) || currYear;
-      const m = parseInt(selExpMonth?.value) || currMonth;
+      const y = parseInt(selExpYear?.value, 10) || currYear;
+      const m = parseInt(selExpMonth?.value, 10) || currMonth;
       const titleEl = document.getElementById('export-preview-title');
+      const rangeEl = document.getElementById('export-preview-range');
       const statusEl = document.getElementById('export-preview-status');
       const hEl = document.getElementById('export-preview-horas');
       const exEl = document.getElementById('export-preview-extras');
@@ -683,13 +725,17 @@ export function bindSidebarEvents(onLocaleChange) {
       const liqEl = document.getElementById('export-preview-liquido');
 
       if (titleEl) titleEl.textContent = currentLocale === 'jp' ? `${y}年 ${mesesPreview[m - 1]}` : `${mesesPreview[m - 1]} ${y}`;
+      if (rangeEl) rangeEl.textContent = '—';
       if (statusEl) { statusEl.textContent = t('exportModal.fetching'); statusEl.style.color = 'var(--color-text-muted)'; }
 
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
+        const user = preloadedUser || (await supabase.auth.getUser()).data?.user;
+        if (!user || reqId !== previewRequestSeq) return;
 
-        // Busca resumo mensal
+        const cicloDiaInicio = preloadedCiclo ?? await resolveUserCicloDiaInicio(user);
+        if (reqId !== previewRequestSeq) return;
+
+        // Busca resumo mensal pelo mês de início (ano, mes)
         const { data: res } = await supabase
           .from('resumo_mensal')
           .select('*')
@@ -697,6 +743,21 @@ export function bindSidebarEvents(onLocaleChange) {
           .eq('ano', y)
           .eq('mes', m)
           .maybeSingle();
+        if (reqId !== previewRequestSeq) return;
+
+        const bounds = res
+          ? resolveSavedPeriodBounds(res, y, m)
+          : getCycleBounds(y, m, cicloDiaInicio);
+
+        activeExportBounds = bounds;
+        activeExportCicloDiaInicio = cicloDiaInicio;
+        activeExportKey = `${y}-${m}`;
+
+        if (rangeEl) {
+          rangeEl.textContent = t('exportModal.periodRangeLabel', {
+            range: formatCycleRange(bounds.inicio, bounds.fim, currentLocale)
+          });
+        }
 
         if (res && (parseFloat(res.total_horas) > 0 || parseFloat(res.subtotal_bruto) > 0)) {
           if (statusEl) { statusEl.textContent = t('exportModal.consolidated'); statusEl.style.color = 'var(--color-success)'; }
@@ -705,13 +766,14 @@ export function bindSidebarEvents(onLocaleChange) {
           if (notEl) notEl.textContent = `${parseFloat(Number(res.total_horas_noturnas || 0).toFixed(2))}h`;
           if (liqEl) liqEl.textContent = formatCurrency(Math.round(res.total_liquido || 0), currentLocale);
         } else {
-          // Se não houver resumo consolidado, consulta registros diários do mês
+          // Se não houver resumo consolidado, consulta registros diários pelo intervalo do ciclo
           const { data: regs } = await supabase
             .from('registro_diario')
             .select('total_horas, horas_extras, adicional_noturno, valor_diario')
             .eq('usuario_id', user.id)
-            .eq('ano', y)
-            .eq('mes', m);
+            .gte('data', bounds.inicio)
+            .lte('data', bounds.fim);
+          if (reqId !== previewRequestSeq) return;
 
           if (regs && regs.length > 0) {
             const sumHoras = regs.reduce((s, r) => s + (parseFloat(r.total_horas) || 0), 0);
@@ -731,6 +793,7 @@ export function bindSidebarEvents(onLocaleChange) {
           }
         }
       } catch (e) {
+        if (reqId !== previewRequestSeq) return;
         if (statusEl) { statusEl.textContent = t('exportModal.fetchError'); statusEl.style.color = 'var(--color-error)'; }
       }
     }
@@ -746,18 +809,40 @@ export function bindSidebarEvents(onLocaleChange) {
       exportOpener = null;
     }
 
-    btnExportPdf.addEventListener('click', (e) => {
+    btnExportPdf.addEventListener('click', async (e) => {
       e.preventDefault();
       exportOpener = btnExportPdf;
       closeMobileDrawer(false);
       modalExport.style.display = 'flex';
       detachExportDialog = bindDialogAccessibility(modalExport, closeExportModal);
       selExpYear?.focus();
-      updateExportPreview();
+
+      let user = null;
+      let cicloDiaInicio = 1;
+      try {
+        user = (await supabase.auth.getUser()).data?.user || null;
+        cicloDiaInicio = await resolveUserCicloDiaInicio(user, true);
+      } catch {
+        cicloDiaInicio = readCicloDiaInicio(null, null);
+      }
+
+      if (!selectorOverridden) {
+        const defaultCycle = getCycleForDate(getLocalTodayDateStr(), cicloDiaInicio);
+        if (selExpYear) selExpYear.value = String(defaultCycle.ano);
+        if (selExpMonth) selExpMonth.value = String(defaultCycle.mes);
+      }
+
+      await updateExportPreview(user, cicloDiaInicio);
     });
 
-    selExpYear?.addEventListener('change', updateExportPreview);
-    selExpMonth?.addEventListener('change', updateExportPreview);
+    selExpYear?.addEventListener('change', () => {
+      selectorOverridden = true;
+      updateExportPreview();
+    });
+    selExpMonth?.addEventListener('change', () => {
+      selectorOverridden = true;
+      updateExportPreview();
+    });
 
     btnExpClose?.addEventListener('click', closeExportModal);
     btnExpCancel?.addEventListener('click', closeExportModal);
@@ -799,7 +884,34 @@ export function bindSidebarEvents(onLocaleChange) {
       } catch (e) { }
 
       try {
-        await exportarMesPDF({ ano: y, mes: m, targetWindow: printWin });
+        let exportCicloDiaInicio = activeExportCicloDiaInicio;
+        let exportBounds = (activeExportKey === `${y}-${m}` && activeExportBounds) ? activeExportBounds : null;
+        if (!exportBounds) {
+          const { data: { user } } = await supabase.auth.getUser();
+          exportCicloDiaInicio = await resolveUserCicloDiaInicio(user);
+          if (user) {
+            const { data: res, error: resError } = await supabase
+              .from('resumo_mensal')
+              .select('periodo_inicio, periodo_fim')
+              .eq('usuario_id', user.id)
+              .eq('ano', y)
+              .eq('mes', m)
+              .maybeSingle();
+            exportBounds = (!resError && res)
+              ? resolveSavedPeriodBounds(res, y, m)
+              : getCycleBounds(y, m, exportCicloDiaInicio);
+          } else {
+            exportBounds = getCycleBounds(y, m, exportCicloDiaInicio);
+          }
+        }
+        await exportarMesPDF({
+          ano: y,
+          mes: m,
+          periodoInicio: exportBounds.inicio,
+          periodoFim: exportBounds.fim,
+          cicloDiaInicio: exportCicloDiaInicio,
+          targetWindow: printWin
+        });
         modalExport.style.display = 'none';
       } catch (err) {
         if (printWin && !printWin.closed) printWin.close();

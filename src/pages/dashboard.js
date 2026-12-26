@@ -5,6 +5,24 @@ import { escapeHtml } from '../security.js';
 import { obterStatusPlano } from '../licencas-service.js';
 import { openModalAtivacao } from '../modal-ativacao.js';
 import { getLocale, formatCurrency, MONTHS_SHORT, MONTHS_FULL, renderLangSwitcher, t } from '../i18n.js';
+import {
+  readCicloDiaInicio,
+  getLocalTodayDateStr,
+  getCycleBounds,
+  getCycleForDate,
+  formatCycleRange,
+  resolveSavedPeriodBounds,
+} from '../cycle-utils.js';
+
+function formatCompactCycleRange(inicio, fim, locale) {
+  if (!inicio || !fim) return '';
+  const [, sm, sd] = String(inicio).slice(0, 10).split('-');
+  const [, em, ed] = String(fim).slice(0, 10).split('-');
+  if (!sm || !sd || !em || !ed) return '';
+  if (locale === 'jp') return `${sm}/${sd}～${em}/${ed}`;
+  if (locale === 'en') return `${sm}-${sd}–${em}-${ed}`;
+  return `${sd}/${sm}–${ed}/${em}`;
+}
 
 function getPlanDisplayName(statusPlano, locale) {
   if (statusPlano?.isAdmin) return t('licencas.adminUnlimited', {}, locale);
@@ -34,44 +52,79 @@ export async function renderDashboard(app) {
   const MESES_NOME = MESES_FULL;
 
   const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1; // 1-based
+  const currentYear = now.getFullYear(); // Calendar year (strictly for Kakutei Shinkoku / A7)
+  const currentCalendarMonth = now.getMonth() + 1; // 1-based calendar month
 
-  // Check 確定申告 period (Jan 1 – Mar 17)
-  const showKakuteiAlert = (currentMonth === 1) || (currentMonth === 2) || (currentMonth === 3 && now.getDate() <= 17);
+  // Check 確定申告 period (Jan 1 – Mar 17, calendar year)
+  const showKakuteiAlert = (currentCalendarMonth === 1) || (currentCalendarMonth === 2) || (currentCalendarMonth === 3 && now.getDate() <= 17);
 
-  // Load all resumos for the current year
+  // Load ciclo_dia_inicio from perfil_usuario (safe fallback to localStorage if column not migrated)
+  let perfilRow = null;
+  try {
+    const { data: perfilData, error: perfilError } = await supabase
+      .from('perfil_usuario')
+      .select('ciclo_dia_inicio')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (!perfilError && perfilData) {
+      perfilRow = perfilData;
+    }
+  } catch (e) { }
+  const cicloDiaInicio = readCicloDiaInicio(perfilRow, user.id);
+
+  // Active payroll cycle (labeled by start month / A2)
+  const todayStr = getLocalTodayDateStr(now);
+  const activeCycle = getCycleForDate(todayStr, cicloDiaInicio);
+  const currentCycleYear = activeCycle.ano;
+  const currentCycleMonth = activeCycle.mes;
+
+  // Load all resumos for the active cycle year
   let resumos = [];
   try {
     const { data } = await supabase
       .from('resumo_mensal')
       .select('*')
       .eq('usuario_id', user.id)
-      .eq('ano', currentYear)
+      .eq('ano', currentCycleYear)
       .order('mes', { ascending: true });
     resumos = data || [];
   } catch (e) { }
 
-  // Build monthly data map
+  // Build monthly data map with saved snapshot or computed cycle bounds
   const monthData = {};
   for (let m = 1; m <= 12; m++) {
-    monthData[m] = { total_horas: 0, valor_hora: 0, subtotal_bruto: 0, total_descontos: 0, total_liquido: 0 };
+    monthData[m] = {
+      total_horas: 0,
+      valor_hora: 0,
+      subtotal_bruto: 0,
+      total_descontos: 0,
+      total_liquido: 0,
+      bounds: getCycleBounds(currentCycleYear, m, cicloDiaInicio),
+    };
   }
   resumos.forEach(r => {
+    const m = Number(r.mes);
+    if (m < 1 || m > 12) return;
     const adicional = (parseFloat(r.total_adicional_extra) || 0) + (parseFloat(r.total_adicional_noturno) || 0);
     const bruto = ((r.total_horas || 0) * (r.valor_hora || 0)) + adicional;
     const liq = bruto - (r.total_descontos || 0);
-    monthData[r.mes] = {
+    monthData[m] = {
       total_horas: r.total_horas || 0,
       valor_hora: r.valor_hora || 0,
       subtotal_bruto: Math.round(bruto * 100) / 100,
       total_descontos: r.total_descontos || 0,
       total_liquido: Math.round(liq * 100) / 100,
+      bounds: resolveSavedPeriodBounds(r, currentCycleYear, m),
     };
   });
 
-  // Current month stats
-  const cm = monthData[currentMonth];
+  // Current cycle stats
+  const cm = monthData[currentCycleMonth];
+  const currentRangeText = formatCycleRange(cm.bounds.inicio, cm.bounds.fim, locale);
+  const isCustomCurrentCycle = cicloDiaInicio !== 1 || cm.bounds.inicio.slice(8, 10) !== '01';
+  const currentCycleCardSub = isCustomCurrentCycle
+    ? t('dashboard.currentCycleSubtitle', {}, locale)
+    : t('dashboard.currentMonth', {}, locale);
 
   // Chart data – find max absolute value for scaling
   const chartValues = Object.values(monthData).map(d => d.total_liquido);
@@ -101,11 +154,16 @@ export async function renderDashboard(app) {
   const tableRows = MESES_CURTO.map((name, i) => {
     const m = i + 1;
     const d = monthData[m];
-    const isCurrentMonth = m === currentMonth;
+    const isCurrentMonth = m === currentCycleMonth;
     const hasData = d.total_horas > 0 || d.total_descontos > 0;
+    const fullRange = formatCycleRange(d.bounds.inicio, d.bounds.fim, locale);
+    const compactRange = formatCompactCycleRange(d.bounds.inicio, d.bounds.fim, locale);
     return `
       <tr class="summary-row ${isCurrentMonth ? 'summary-row-current' : ''} ${hasData ? 'summary-row-clickable' : ''}" data-month="${m}">
-        <td class="col-month"><span class="month-full">${MESES_FULL[i]}</span><span class="month-short">${name}</span></td>
+        <td class="col-month">
+          <span class="month-full">${MESES_FULL[i]}</span><span class="month-short">${name}</span>
+          ${compactRange ? `<span title="${escapeHtml(fullRange)}" style="display: block; font-size: clamp(0.58rem, 0.72em, 0.72rem); font-weight: 400; color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap;">${escapeHtml(compactRange)}</span>` : ''}
+        </td>
         <td class="col-num">${d.total_horas > 0 ? formatHours(d.total_horas, locale) : '—'}</td>
         <td class="col-num">${formatCurrency(d.subtotal_bruto > 0 ? d.subtotal_bruto : 0, locale)}</td>
         <td class="col-num col-discount">${formatCurrency(d.total_descontos > 0 ? d.total_descontos : 0, locale)}</td>
@@ -139,7 +197,8 @@ export async function renderDashboard(app) {
           <div class="page-header dashboard-page-header">
             <div>
               <h1>${t('sidebar.nav.dashboard', {}, locale)}</h1>
-              <p>${locale === 'jp' ? `${currentYear}年 ${MESES_NOME[currentMonth - 1]}` : `${MESES_NOME[currentMonth - 1]} ${currentYear}`}</p>
+              <p style="font-variant-numeric: tabular-nums;">${locale === 'jp' ? `${currentCycleYear}年 ${MESES_NOME[currentCycleMonth - 1]}` : `${MESES_NOME[currentCycleMonth - 1]} ${currentCycleYear}`}</p>
+              <span style="display: block; font-size: 0.8rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; margin-top: 0.15rem;">${escapeHtml(t('dashboard.currentCycleSubtitle', {}, locale))} · ${escapeHtml(t('dashboard.currentCycleRange', { range: currentRangeText }, locale))}</span>
             </div>
             <div class="dashboard-header-actions">
               ${renderLangSwitcher({ extraClass: 'dashboard-lang-switcher-desktop' })}
@@ -191,7 +250,7 @@ export async function renderDashboard(app) {
               </div>
               <div class="bento-label">${t('dashboard.hoursWorked', {}, locale)}</div>
               <div class="bento-value">${formatHours(cm.total_horas, locale)}</div>
-              <div class="bento-sub">${MESES_NOME[currentMonth - 1]}</div>
+              <div class="bento-sub">${escapeHtml(MESES_NOME[currentCycleMonth - 1])}<span style="display: block; font-size: 0.72rem; font-variant-numeric: tabular-nums;">${escapeHtml(currentRangeText)}</span></div>
             </div>
             <div class="bento-card">
               <div class="bento-icon bento-icon-indigo">
@@ -199,7 +258,7 @@ export async function renderDashboard(app) {
               </div>
               <div class="bento-label">${t('dashboard.grossValue', {}, locale)}</div>
               <div class="bento-value">${formatCurrency(cm.subtotal_bruto > 0 ? cm.subtotal_bruto : 0, locale)}</div>
-              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
+              <div class="bento-sub">${escapeHtml(currentCycleCardSub)}</div>
             </div>
             <div class="bento-card bento-card-red">
               <div class="bento-icon bento-icon-red">
@@ -207,7 +266,7 @@ export async function renderDashboard(app) {
               </div>
               <div class="bento-label">${t('dashboard.discounts', {}, locale)}</div>
               <div class="bento-value">${formatCurrency(cm.total_descontos > 0 ? cm.total_descontos : 0, locale)}</div>
-              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
+              <div class="bento-sub">${escapeHtml(currentCycleCardSub)}</div>
             </div>
             <div class="bento-card bento-card-green bento-card-highlight">
               <div class="bento-icon bento-icon-green">
@@ -215,19 +274,19 @@ export async function renderDashboard(app) {
               </div>
               <div class="bento-label">${t('dashboard.netValue', {}, locale)}</div>
               <div class="bento-value">${formatCurrency(cm.total_liquido !== 0 ? cm.total_liquido : 0, locale)}</div>
-              <div class="bento-sub">${t('dashboard.currentMonth', {}, locale)}</div>
+              <div class="bento-sub">${escapeHtml(currentCycleCardSub)}</div>
             </div>
           </div>
 
           <div class="chart-section card">
-            <h2 class="section-title">${t('dashboard.chartTitle', { year: currentYear }, locale)}</h2>
+            <h2 class="section-title">${t('dashboard.chartTitle', { year: currentCycleYear }, locale)}</h2>
             <div class="chart-container">
               ${chartBars}
             </div>
           </div>
 
           <div class="annual-table card">
-            <h2 class="section-title">${t('dashboard.annualTitle', { year: currentYear }, locale)}</h2>
+            <h2 class="section-title">${t('dashboard.annualTitle', { year: currentCycleYear }, locale)}</h2>
             <table class="summary-table">
               <thead>
                 <tr>
@@ -295,7 +354,7 @@ export async function renderDashboard(app) {
       const m = row.dataset.month;
       // Store selected month in sessionStorage for registro-horas to pick up
       sessionStorage.setItem('keiro_nav_month', m);
-      sessionStorage.setItem('keiro_nav_year', String(currentYear));
+      sessionStorage.setItem('keiro_nav_year', String(currentCycleYear));
       navigate('/registro-horas');
     });
   });

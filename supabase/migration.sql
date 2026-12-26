@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS perfil_usuario (
   numero_invoice TEXT,
   my_number TEXT,
   ano_fiscal_atual INTEGER DEFAULT EXTRACT(YEAR FROM NOW()),
+  ciclo_dia_inicio INTEGER NOT NULL DEFAULT 1 CHECK (ciclo_dia_inicio BETWEEN 1 AND 31),
   gemini_api_key TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
@@ -109,6 +110,8 @@ CREATE TABLE IF NOT EXISTS desconto_mensal (
   usuario_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   ano INTEGER NOT NULL,
   mes INTEGER NOT NULL,
+  periodo_inicio DATE NULL,
+  periodo_fim DATE NULL,
   descricao TEXT NOT NULL,
   tipo TEXT NOT NULL CHECK (tipo IN ('Fixo mensal', 'Por dia trabalhado')),
   valor NUMERIC(12,2) NOT NULL DEFAULT 0,
@@ -142,6 +145,8 @@ CREATE TABLE IF NOT EXISTS resumo_mensal (
   usuario_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   ano INTEGER NOT NULL,
   mes INTEGER NOT NULL,
+  periodo_inicio DATE NULL,
+  periodo_fim DATE NULL,
   total_horas NUMERIC(10,2) DEFAULT 0,
   valor_hora NUMERIC(10,2) DEFAULT 0,
   total_horas_extras NUMERIC(10,2) DEFAULT 0,
@@ -653,6 +658,39 @@ CREATE TRIGGER tax_checklist_updated_at
 --     USING (bucket_id = 'recibos' AND auth.uid()::text = (storage.foldername(name))[1]);
 --
 -- Recommended object path: `{auth.uid()}/{year}/{recibo_id}.{ext}`
+
+-- ============================================================
+-- 11. CUSTOM PAYROLL CYCLE (SYNCED WITH src/migrations/20261226_custom_payroll_cycle.sql)
+-- ============================================================
+
+-- 11.1 PERFIL_USUARIO: Custom payroll cycle start day (1..31, default 1)
+ALTER TABLE perfil_usuario
+  ADD COLUMN IF NOT EXISTS ciclo_dia_inicio INTEGER NOT NULL DEFAULT 1;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'perfil_usuario'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%ciclo_dia_inicio%'
+  ) THEN
+    ALTER TABLE perfil_usuario
+      ADD CONSTRAINT perfil_usuario_ciclo_dia_inicio_check
+      CHECK (ciclo_dia_inicio BETWEEN 1 AND 31);
+  END IF;
+END $$;
+
+-- 11.2 RESUMO_MENSAL: Saved period snapshot bounds (NULL = legacy calendar month)
+ALTER TABLE resumo_mensal
+  ADD COLUMN IF NOT EXISTS periodo_inicio DATE NULL,
+  ADD COLUMN IF NOT EXISTS periodo_fim DATE NULL;
+
+-- 11.3 DESCONTO_MENSAL: Saved period snapshot bounds (NULL = legacy calendar month)
+ALTER TABLE desconto_mensal
+  ADD COLUMN IF NOT EXISTS periodo_inicio DATE NULL,
+  ADD COLUMN IF NOT EXISTS periodo_fim DATE NULL;
 
 
 

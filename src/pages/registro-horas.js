@@ -9,6 +9,16 @@ import { loadOrInitTrabalhadores, getRegistrosForWorkerMonth } from '../mock-dat
 import { getLocale, getIntlLocale, MONTHS_SHORT, MONTHS_FULL, renderLangSwitcher } from '../i18n.js';
 import { ot } from '../locales/ops-i18n.js';
 
+import {
+  readCicloDiaInicio,
+  getLocalTodayDateStr,
+  getCycleBounds,
+  getCycleForDate,
+  listCycleDates,
+  formatCycleRange,
+  resolveSavedPeriodBounds
+} from '../cycle-utils.js';
+
 const STORAGE_KEY_HORARIO_PADRAO = 'keiro_horario_padrao';
 
 export function getHorarioPadrao() {
@@ -32,8 +42,32 @@ export function setHorarioPadrao(padrao) {
   } catch (e) { }
 }
 
-function getDaysInMonth(year, month) {
-  return new Date(year, month, 0).getDate();
+function normalizeDateKey(dateValue) {
+  if (!dateValue) return '';
+  if (typeof dateValue === 'string') {
+    const sliced = dateValue.trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sliced)) return sliced;
+  }
+  const parsed = new Date(dateValue);
+  if (isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+}
+
+function getWeekdayUTC(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function formatRowDateDisplay(dateStr, spansTwoMonths, locale) {
+  const [, mStr, dStr] = dateStr.split('-');
+  const m = parseInt(mStr, 10);
+  const d = parseInt(dStr, 10);
+  if (!spansTwoMonths) {
+    return locale === 'jp' ? `${d}日` : String(d);
+  }
+  if (locale === 'jp') return `${m}月${d}日`;
+  if (locale === 'en') return `${mStr}/${dStr}`;
+  return `${dStr}/${mStr}`;
 }
 
 function timeToDecimal(timeStr) {
@@ -197,8 +231,11 @@ export async function renderRegistroHoras(app) {
 
   const navMonth = sessionStorage.getItem('keiro_nav_month');
   const navYear = sessionStorage.getItem('keiro_nav_year');
-  if (navMonth) { selectedMonth = parseInt(navMonth); sessionStorage.removeItem('keiro_nav_month'); }
-  if (navYear) { selectedYear = parseInt(navYear); sessionStorage.removeItem('keiro_nav_year'); }
+  const hasNavMonth = Boolean(navMonth);
+  const hasNavYear = Boolean(navYear);
+  if (navMonth) { selectedMonth = parseInt(navMonth, 10); sessionStorage.removeItem('keiro_nav_month'); }
+  if (navYear) { selectedYear = parseInt(navYear, 10); sessionStorage.removeItem('keiro_nav_year'); }
+  let periodInitialized = hasNavMonth && hasNavYear;
 
   let isGestor = sessionStorage.getItem('keiro_active_role') === 'gestor';
   let listaTrabalhadores = [];
@@ -206,6 +243,10 @@ export async function renderRegistroHoras(app) {
   let selectedWorker = null;
 
   let perfil = null;
+  let cicloDiaInicio = 1;
+  let resumoRow = null;
+  let resumoExists = false;
+  let currentBounds = { ...getCycleBounds(selectedYear, selectedMonth, 1), isSaved: false, isLegacy: false };
   let registros = {};
   let descontos = [];
   let valorHora = 0;
@@ -251,11 +292,18 @@ export async function renderRegistroHoras(app) {
     registros = {};
 
     if (isGestor && selectedWorkerId) {
-      const recs = await getRegistrosForWorkerMonth(selectedWorkerId, userId, selectedYear, selectedMonth, supabase);
+      const recs = await getRegistrosForWorkerMonth(
+        selectedWorkerId,
+        userId,
+        selectedYear,
+        selectedMonth,
+        supabase,
+        { inicio: currentBounds.inicio, fim: currentBounds.fim }
+      );
       if (recs && recs.length > 0) {
         recs.forEach(r => {
-          const day = r.data ? parseInt(r.data.split('-')[2], 10) : new Date(r.data).getDate();
-          registros[day] = r;
+          const dateKey = normalizeDateKey(r.data);
+          if (dateKey) registros[dateKey] = r;
         });
         return;
       }
@@ -264,8 +312,8 @@ export async function renderRegistroHoras(app) {
     let query = supabase
       .from('registro_diario')
       .select('*')
-      .eq('ano', selectedYear)
-      .eq('mes', selectedMonth);
+      .gte('data', currentBounds.inicio)
+      .lte('data', currentBounds.fim);
 
     if (isGestor && selectedWorkerId) {
       query = query.eq('trabalhador_id', selectedWorkerId);
@@ -276,8 +324,8 @@ export async function renderRegistroHoras(app) {
     const { data } = await query;
     if (data) {
       data.forEach(r => {
-        const day = r.data ? parseInt(r.data.split('-')[2], 10) : new Date(r.data).getDate();
-        registros[day] = r;
+        const dateKey = normalizeDateKey(r.data);
+        if (dateKey) registros[dateKey] = r;
       });
     }
   }
@@ -293,17 +341,21 @@ export async function renderRegistroHoras(app) {
   }
 
   async function loadResumo() {
-    if (isGestor && selectedWorker) {
-      valorHora = selectedWorker.valor_hora || perfilValorHora || 0;
+    resumoRow = null;
+    resumoExists = false;
+    if (isGestor) {
+      valorHora = selectedWorker?.valor_hora || perfilValorHora || 0;
       return;
     }
     const { data } = await supabase
       .from('resumo_mensal')
-      .select('valor_hora')
+      .select('*')
       .eq('usuario_id', userId)
       .eq('ano', selectedYear)
       .eq('mes', selectedMonth)
-      .single();
+      .maybeSingle();
+    resumoRow = data || null;
+    resumoExists = Boolean(data);
     if (data && data.valor_hora > 0) {
       valorHora = data.valor_hora;
     } else {
@@ -353,6 +405,11 @@ export async function renderRegistroHoras(app) {
       total_descontos: totalDesc,
     };
 
+    const periodFields = {
+      periodo_inicio: currentBounds.inicio,
+      periodo_fim: currentBounds.fim,
+    };
+
     const fullPayload = {
       ...basePayload,
       total_horas_extras: totals.totalHorasExtras,
@@ -360,6 +417,8 @@ export async function renderRegistroHoras(app) {
       total_adicional_extra: totals.totalAdicionalExtra,
       total_adicional_noturno: totals.totalAdicionalNoturno,
     };
+
+    const fullWithPeriod = { ...fullPayload, ...periodFields };
 
     const { data: existing } = await supabase
       .from('resumo_mensal')
@@ -370,16 +429,35 @@ export async function renderRegistroHoras(app) {
       .maybeSingle();
 
     try {
+      let savedWithPeriod = false;
       if (existing) {
-        const { error } = await supabase.from('resumo_mensal').update(fullPayload).eq('id', existing.id);
-        if (error) {
+        let { error } = await supabase.from('resumo_mensal').update(fullWithPeriod).eq('id', existing.id);
+        if (!error) {
+          savedWithPeriod = true;
+        } else if (isMissingColumnError(error)) {
+          ({ error } = await supabase.from('resumo_mensal').update(fullPayload).eq('id', existing.id));
+          if (error) {
+            await supabase.from('resumo_mensal').update(basePayload).eq('id', existing.id);
+          }
+        } else {
           await supabase.from('resumo_mensal').update(basePayload).eq('id', existing.id);
         }
       } else {
-        const { error } = await supabase.from('resumo_mensal').insert(fullPayload);
-        if (error) {
+        let { error } = await supabase.from('resumo_mensal').insert(fullWithPeriod);
+        if (!error) {
+          savedWithPeriod = true;
+        } else if (isMissingColumnError(error)) {
+          ({ error } = await supabase.from('resumo_mensal').insert(fullPayload));
+          if (error) {
+            await supabase.from('resumo_mensal').insert(basePayload);
+          }
+        } else {
           await supabase.from('resumo_mensal').insert(basePayload);
         }
+      }
+      if (!isGestor && savedWithPeriod) {
+        resumoRow = { ...(resumoRow || {}), ...fullWithPeriod };
+        resumoExists = true;
       }
     } catch (e) {
       console.warn('Aviso ao sincronizar resumo_mensal:', e);
@@ -441,17 +519,31 @@ export async function renderRegistroHoras(app) {
       tipo: tipoEl.value || 'Fixo mensal',
       valor: parseFloat(valorEl.value) || 0,
     };
+    const payloadWithPeriod = {
+      ...payload,
+      periodo_inicio: currentBounds.inicio,
+      periodo_fim: currentBounds.fim,
+    };
 
     let descontoId;
     if (desconto.id) {
-      await supabase.from('desconto_mensal').update(payload).eq('id', desconto.id);
-      descontos[index] = { ...desconto, ...payload };
+      let res = await supabase.from('desconto_mensal').update(payloadWithPeriod).eq('id', desconto.id);
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await supabase.from('desconto_mensal').update(payload).eq('id', desconto.id);
+      }
+      descontos[index] = {
+        ...desconto,
+        ...(res.error ? payload : payloadWithPeriod),
+      };
       descontoId = desconto.id;
     } else {
-      const { data } = await supabase.from('desconto_mensal').insert(payload).select().single();
-      if (data) {
-        descontos[index] = data;
-        descontoId = data.id;
+      let res = await supabase.from('desconto_mensal').insert(payloadWithPeriod).select().single();
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await supabase.from('desconto_mensal').insert(payload).select().single();
+      }
+      if (res.data) {
+        descontos[index] = res.data;
+        descontoId = res.data.id;
       }
     }
 
@@ -621,12 +713,12 @@ export async function renderRegistroHoras(app) {
     const colNight = ot('registroHoras.colNight', {}, locale);
     const colSubtotal = ot('registroHoras.colSubtotal', {}, locale);
 
-    const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
+    const cycleDates = listCycleDates(currentBounds.inicio, currentBounds.fim);
+    const spansTwoMonths = currentBounds.inicio.slice(0, 7) !== currentBounds.fim.slice(0, 7);
     let rows = '';
-    for (let d = 1; d <= daysInMonth; d++) {
-      const date = new Date(selectedYear, selectedMonth - 1, d);
-      const dow = date.getDay();
-      const record = registros[d];
+    for (const dateStr of cycleDates) {
+      const dow = getWeekdayUTC(dateStr);
+      const record = registros[dateStr];
       const entrada = record?.hora_entrada?.slice(0, 5) || '';
       const saida = record?.hora_saida?.slice(0, 5) || '';
       const intervalo = record?.intervalo?.slice(0, 5) || '';
@@ -668,11 +760,11 @@ export async function renderRegistroHoras(app) {
         : '-';
 
       const diaNome = weekdaysShort[dow];
-      const dayDisplay = locale === 'jp' ? `${d}日` : String(d);
+      const dayDisplay = formatRowDateDisplay(dateStr, spansTwoMonths, locale);
 
       rows += `
-        <tr id="row-${d}" class="${rowClass}">
-          <td class="col-date" data-label="${colDate}">
+        <tr id="row-${dateStr}" data-date="${dateStr}" class="${rowClass}">
+          <td class="col-date" data-label="${colDate}" style="font-variant-numeric: tabular-nums;">
             ${dayDisplay}<br><span class="timesheet-day-name">(${diaNome})</span>
           </td>
           <td class="col-time" data-label="${colIn}">${txtEntrada}</td>
@@ -696,11 +788,33 @@ export async function renderRegistroHoras(app) {
     const hUnit = ot('common.hoursUnitShort', {}, locale);
 
     await loadPerfil();
+    cicloDiaInicio = readCicloDiaInicio(perfil, userId);
+    if (!periodInitialized) {
+      const activeCycle = getCycleForDate(getLocalTodayDateStr(), cicloDiaInicio);
+      if (!hasNavYear) selectedYear = activeCycle.ano;
+      if (!hasNavMonth) selectedMonth = activeCycle.mes;
+      periodInitialized = true;
+    }
     if (isGestor) {
       await loadTrabalhadoresGestor();
     }
-    await Promise.all([loadRegistros(), loadDescontos()]);
     await loadResumo();
+    if (isGestor) {
+      currentBounds = {
+        ...getCycleBounds(selectedYear, selectedMonth, cicloDiaInicio),
+        isSaved: false,
+        isLegacy: false,
+      };
+    } else if (resumoRow) {
+      currentBounds = resolveSavedPeriodBounds(resumoRow, selectedYear, selectedMonth);
+    } else {
+      currentBounds = {
+        ...getCycleBounds(selectedYear, selectedMonth, cicloDiaInicio),
+        isSaved: false,
+        isLegacy: false,
+      };
+    }
+    await Promise.all([loadRegistros(), loadDescontos()]);
 
     const horarioPadrao = getHorarioPadrao();
 
@@ -715,6 +829,9 @@ export async function renderRegistroHoras(app) {
     const periodHeading = locale === 'jp'
       ? `${selectedYear}年 ${monthsFull[selectedMonth - 1]}`
       : `${monthsFull[selectedMonth - 1]} ${selectedYear}`;
+    const cycleRangeText = formatCycleRange(currentBounds.inicio, currentBounds.fim, locale);
+    const cycleRangeHtml = ot('registroHoras.cycleRangeLabel', { range: cycleRangeText }, locale);
+    const showLegacyBadge = !isGestor && resumoExists && currentBounds.isLegacy;
 
     app.innerHTML = `
       ${renderSidebar('registro-horas')}
@@ -772,7 +889,13 @@ export async function renderRegistroHoras(app) {
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                <div class="period-label">${periodHeading}</div>
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem;">
+                  <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <div class="period-label">${periodHeading}</div>
+                    ${showLegacyBadge ? `<span class="fiscal-badge fiscal-badge-info" style="font-size: 0.72rem;">${escapeHtml(ot('registroHoras.legacyCalendarBadge', {}, locale))}</span>` : ''}
+                  </div>
+                  <div style="font-size: 0.78rem; color: var(--color-text-secondary); font-variant-numeric: tabular-nums;">${escapeHtml(cycleRangeHtml)}</div>
+                </div>
                 <button type="button" class="btn btn-outline" id="btn-export-pdf-mes" style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; font-size: 0.85rem; padding: 0.45rem 0.85rem;" title="${ot('registroHoras.exportPdfTitle', {}, locale)}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                   <span>${ot('registroHoras.exportPdfBtn', {}, locale)}</span>
@@ -1065,7 +1188,10 @@ export async function renderRegistroHoras(app) {
           registros,
           descontos,
           valorHora,
-          targetWindow: printWin
+          targetWindow: printWin,
+          periodoInicio: currentBounds.inicio,
+          periodoFim: currentBounds.fim,
+          cicloDiaInicio
         });
       } catch (err) {
         if (printWin && !printWin.closed) printWin.close();
@@ -1152,11 +1278,11 @@ export async function renderRegistroHoras(app) {
     mExtra.addEventListener('input', () => updateModalCalculations(false));
     mAdicionalNoturno.addEventListener('input', () => updateModalCalculations(false));
 
-    function openModalForDay(day) {
-      const record = registros[day];
-      const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    function openModalForDay(dateStr) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+      const record = registros[dateStr];
       mTitle.textContent = ot('registroHoras.modalTitle', { date: dateStr }, locale);
-      mDay.value = day;
+      mDay.value = dateStr;
 
       const btnExcluir = document.getElementById('modal-btn-excluir');
       if (record) {
@@ -1223,20 +1349,22 @@ export async function renderRegistroHoras(app) {
     });
 
     document.getElementById('modal-btn-excluir')?.addEventListener('click', async () => {
-      const day = parseInt(mDay.value);
-      if (!day) return;
-      const diaNome = weekdaysShort[new Date(selectedYear, selectedMonth - 1, day).getDay()];
-      if (confirm(ot('registroHoras.confirmDeleteDay', { day, weekday: diaNome }, locale))) {
+      const dateStr = mDay.value;
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+      const diaNome = weekdaysShort[getWeekdayUTC(dateStr)];
+      const spansTwoMonths = currentBounds.inicio.slice(0, 7) !== currentBounds.fim.slice(0, 7);
+      const dayLabel = formatRowDateDisplay(dateStr, spansTwoMonths, locale);
+      if (confirm(ot('registroHoras.confirmDeleteDay', { day: dayLabel, weekday: diaNome }, locale))) {
         const btnExcluir = document.getElementById('modal-btn-excluir');
         if (btnExcluir) btnExcluir.disabled = true;
         try {
-          const row = registros[day];
+          const row = registros[dateStr];
           if (row?.id) {
             if (!String(row.id).startsWith('mock-')) {
               await supabase.from('registro_diario').delete().eq('id', row.id);
             }
           }
-          delete registros[day];
+          delete registros[dateStr];
           modal.style.display = 'none';
           mDay.value = '';
           document.getElementById('timesheet-body').innerHTML = buildTimesheetRows();
@@ -1248,8 +1376,8 @@ export async function renderRegistroHoras(app) {
     });
 
     document.getElementById('modal-btn-salvar').addEventListener('click', async () => {
-      const day = parseInt(mDay.value);
-      if (!day) return;
+      const dateStr = mDay.value;
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
 
       const btn = document.getElementById('modal-btn-salvar');
       btn.disabled = true;
@@ -1264,13 +1392,12 @@ export async function renderRegistroHoras(app) {
         const valorDiario = parseFloat(mValorDiario.value) || 0;
 
         const intStr = intMin > 0 ? `0${Math.floor(intMin / 60)}:` + String(intMin % 60).padStart(2, '0') : null;
-        const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const row = registros[day];
+        const row = registros[dateStr];
 
         if (!entrada && !saida && !obs) {
           if (row?.id) {
             await supabase.from('registro_diario').delete().eq('id', row.id);
-            delete registros[day];
+            delete registros[dateStr];
           }
         } else {
           const payload = {
@@ -1312,7 +1439,7 @@ export async function renderRegistroHoras(app) {
                 return;
               }
             }
-            registros[day] = { ...row, ...payload };
+            registros[dateStr] = { ...row, ...payload };
           } else {
             let { data: newRow, error: insertErr } = await supabase.from('registro_diario').insert(payload).select().single();
             if (insertErr) {
@@ -1337,7 +1464,7 @@ export async function renderRegistroHoras(app) {
               newRow = resBasic.data;
             }
             if (newRow) {
-              registros[day] = { ...newRow, ...payload };
+              registros[dateStr] = { ...newRow, ...payload };
             } else {
               alert(ot('registroHoras.errUnexpectedSave', {}, locale));
               return;
@@ -1358,10 +1485,9 @@ export async function renderRegistroHoras(app) {
     document.getElementById('timesheet-body').addEventListener('click', (e) => {
       const row = e.target.closest('tr.timesheet-row');
       if (row) {
-        const rowId = row.getAttribute('id');
-        if (rowId) {
-          const day = parseInt(rowId.replace('row-', ''));
-          openModalForDay(day);
+        const dateStr = row.dataset.date || (row.getAttribute('id') || '').replace(/^row-/, '');
+        if (dateStr) {
+          openModalForDay(dateStr);
         }
       }
     });
