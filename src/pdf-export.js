@@ -7,7 +7,6 @@ import {
   getCycleBounds,
   listCycleDates,
   formatCycleRange,
-  resolveSavedPeriodBounds,
 } from './cycle-utils.js';
 
 function timeToDecimal(timeStr) {
@@ -111,7 +110,7 @@ export async function exportarMesPDF({
     }
   }
 
-  // 2. Resolve ciclo e carrega resumo mensal gravado para obter limites salvos (A2/A6)
+  // 2. Resolve ciclo efetivo e carrega resumo mensal gravado
   const effectiveCiclo = cicloDiaInicio !== null && cicloDiaInicio !== undefined
     ? normalizeCicloDiaInicio(cicloDiaInicio)
     : readCicloDiaInicio(finalPerfil, finalUserId);
@@ -133,10 +132,6 @@ export async function exportarMesPDF({
   if (periodoInicio && periodoFim) {
     inicio = String(periodoInicio).slice(0, 10);
     fim = String(periodoFim).slice(0, 10);
-  } else if (resumoGravado) {
-    const savedBounds = resolveSavedPeriodBounds(resumoGravado, ano, mes);
-    inicio = savedBounds.inicio;
-    fim = savedBounds.fim;
   } else {
     const cycleBounds = getCycleBounds(ano, mes, effectiveCiclo);
     inicio = cycleBounds.inicio;

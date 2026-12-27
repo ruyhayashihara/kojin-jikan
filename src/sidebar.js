@@ -13,8 +13,7 @@ import {
   getCycleBounds,
   getCycleForDate,
   getLocalTodayDateStr,
-  formatCycleRange,
-  resolveSavedPeriodBounds
+  formatCycleRange
 } from './cycle-utils.js';
 
 let activeLocaleChangeHandler = null;
@@ -745,9 +744,7 @@ export function bindSidebarEvents(onLocaleChange) {
           .maybeSingle();
         if (reqId !== previewRequestSeq) return;
 
-        const bounds = res
-          ? resolveSavedPeriodBounds(res, y, m)
-          : getCycleBounds(y, m, cicloDiaInicio);
+        const bounds = getCycleBounds(y, m, cicloDiaInicio);
 
         activeExportBounds = bounds;
         activeExportCicloDiaInicio = cicloDiaInicio;
@@ -812,6 +809,7 @@ export function bindSidebarEvents(onLocaleChange) {
     btnExportPdf.addEventListener('click', async (e) => {
       e.preventDefault();
       exportOpener = btnExportPdf;
+      selectorOverridden = false;
       closeMobileDrawer(false);
       modalExport.style.display = 'flex';
       detachExportDialog = bindDialogAccessibility(modalExport, closeExportModal);
@@ -889,20 +887,7 @@ export function bindSidebarEvents(onLocaleChange) {
         if (!exportBounds) {
           const { data: { user } } = await supabase.auth.getUser();
           exportCicloDiaInicio = await resolveUserCicloDiaInicio(user);
-          if (user) {
-            const { data: res, error: resError } = await supabase
-              .from('resumo_mensal')
-              .select('periodo_inicio, periodo_fim')
-              .eq('usuario_id', user.id)
-              .eq('ano', y)
-              .eq('mes', m)
-              .maybeSingle();
-            exportBounds = (!resError && res)
-              ? resolveSavedPeriodBounds(res, y, m)
-              : getCycleBounds(y, m, exportCicloDiaInicio);
-          } else {
-            exportBounds = getCycleBounds(y, m, exportCicloDiaInicio);
-          }
+          exportBounds = getCycleBounds(y, m, exportCicloDiaInicio);
         }
         await exportarMesPDF({
           ano: y,

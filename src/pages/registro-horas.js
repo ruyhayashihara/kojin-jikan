@@ -15,8 +15,7 @@ import {
   getCycleBounds,
   getCycleForDate,
   listCycleDates,
-  formatCycleRange,
-  resolveSavedPeriodBounds
+  formatCycleRange
 } from '../cycle-utils.js';
 
 const STORAGE_KEY_HORARIO_PADRAO = 'keiro_horario_padrao';
@@ -211,10 +210,20 @@ function calcDiaValores(record, valorHoraPadrao) {
 
 function debounce(fn, ms = 600) {
   let timer;
-  return (...args) => {
+  const debounced = (...args) => {
     clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), ms);
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, ms);
   };
+  debounced.cancel = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  return debounced;
 }
 
 export async function renderRegistroHoras(app) {
@@ -393,6 +402,7 @@ export async function renderRegistroHoras(app) {
   }
 
   async function saveResumo() {
+    if (isGestor) return;
     const totals = calcTotalsFromRecords();
     const totalDesc = calcTotalDescontos();
 
@@ -474,7 +484,7 @@ export async function renderRegistroHoras(app) {
     return Math.round(total * 100) / 100;
   }
 
-  function updateCalculations() {
+  function updateCalculations(options = {}) {
     const locale = getLocale();
     const intlLocale = getIntlLocale(locale);
     const totals = calcTotalsFromRecords();
@@ -502,6 +512,7 @@ export async function renderRegistroHoras(app) {
       elTotalLiq.className = 'calc-highlight ' + (totalLiquido >= 0 ? 'calc-positive' : 'calc-negative');
     }
 
+    if (options?.skipSave === true) return;
     debouncedSaveResumo();
   }
 
@@ -781,6 +792,7 @@ export async function renderRegistroHoras(app) {
   }
 
   async function renderPage() {
+    debouncedSaveResumo.cancel();
     const locale = getLocale();
     const intlLocale = getIntlLocale(locale);
     const monthsFull = MONTHS_FULL[locale] || MONTHS_FULL.pt;
@@ -799,21 +811,11 @@ export async function renderRegistroHoras(app) {
       await loadTrabalhadoresGestor();
     }
     await loadResumo();
-    if (isGestor) {
-      currentBounds = {
-        ...getCycleBounds(selectedYear, selectedMonth, cicloDiaInicio),
-        isSaved: false,
-        isLegacy: false,
-      };
-    } else if (resumoRow) {
-      currentBounds = resolveSavedPeriodBounds(resumoRow, selectedYear, selectedMonth);
-    } else {
-      currentBounds = {
-        ...getCycleBounds(selectedYear, selectedMonth, cicloDiaInicio),
-        isSaved: false,
-        isLegacy: false,
-      };
-    }
+    currentBounds = {
+      ...getCycleBounds(selectedYear, selectedMonth, cicloDiaInicio),
+      isSaved: Boolean(resumoRow),
+      isLegacy: false,
+    };
     await Promise.all([loadRegistros(), loadDescontos()]);
 
     const horarioPadrao = getHorarioPadrao();
@@ -1112,6 +1114,7 @@ export async function renderRegistroHoras(app) {
     bindSidebarEvents(() => renderPage());
 
     document.getElementById('gestor-worker-select')?.addEventListener('change', async (e) => {
+      debouncedSaveResumo.cancel();
       selectedWorkerId = e.target.value;
       sessionStorage.setItem('keiro_gestor_selected_worker', selectedWorkerId);
       selectedWorker = listaTrabalhadores.find(w => w.id === selectedWorkerId) || null;
@@ -1119,11 +1122,13 @@ export async function renderRegistroHoras(app) {
     });
 
     document.getElementById('sel-year').addEventListener('change', (e) => {
+      debouncedSaveResumo.cancel();
       selectedYear = parseInt(e.target.value);
       renderPage();
     });
 
     document.getElementById('sel-month').addEventListener('change', (e) => {
+      debouncedSaveResumo.cancel();
       selectedMonth = parseInt(e.target.value);
       renderPage();
     });
@@ -1501,7 +1506,7 @@ export async function renderRegistroHoras(app) {
     document.getElementById('btn-add-desconto').addEventListener('click', addDesconto);
 
     renderDescontos();
-    updateCalculations();
+    updateCalculations({ skipSave: true });
   }
 
   await renderPage();

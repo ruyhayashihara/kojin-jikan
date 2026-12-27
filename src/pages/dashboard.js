@@ -11,7 +11,6 @@ import {
   getCycleBounds,
   getCycleForDate,
   formatCycleRange,
-  resolveSavedPeriodBounds,
 } from '../cycle-utils.js';
 
 function formatCompactCycleRange(inicio, fim, locale) {
@@ -90,7 +89,7 @@ export async function renderDashboard(app) {
     resumos = data || [];
   } catch (e) { }
 
-  // Build monthly data map with saved snapshot or computed cycle bounds
+  // Build monthly data map with configured cycle bounds
   const monthData = {};
   for (let m = 1; m <= 12; m++) {
     monthData[m] = {
@@ -114,7 +113,7 @@ export async function renderDashboard(app) {
       subtotal_bruto: Math.round(bruto * 100) / 100,
       total_descontos: r.total_descontos || 0,
       total_liquido: Math.round(liq * 100) / 100,
-      bounds: resolveSavedPeriodBounds(r, currentCycleYear, m),
+      bounds: getCycleBounds(currentCycleYear, m, cicloDiaInicio),
     };
   });
 
