@@ -72,7 +72,7 @@ export async function renderDashboard(app) {
   } catch (e) { }
   const cicloDiaInicio = readCicloDiaInicio(perfilRow, user.id);
 
-  // Active payroll cycle (labeled by start month / A2)
+  // Active payroll cycle (labeled by closing month / 締め月)
   const todayStr = getLocalTodayDateStr(now);
   const activeCycle = getCycleForDate(todayStr, cicloDiaInicio);
   const currentCycleYear = activeCycle.ano;

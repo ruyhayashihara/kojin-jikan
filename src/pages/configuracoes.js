@@ -167,10 +167,16 @@ export async function renderConfiguracoes(app) {
     }
     const active = getCycleForDate(getLocalTodayDateStr(), hint.startDay);
     const range = formatCycleRange(active.inicio, active.fim, locale);
+    const refMonth = locale === 'jp'
+      ? `${active.ano}年${active.mes}月`
+      : locale === 'en'
+        ? `${active.ano}-${String(active.mes).padStart(2, '0')}`
+        : `${String(active.mes).padStart(2, '0')}/${active.ano}`;
     return ot('configuracoes.cyclePreviewRange', {
       start: hint.startDay,
       end: hint.endDay,
       range,
+      refMonth,
     }, locale);
   };
   const cicloDayOptionsHtml = Array.from({ length: 31 }, (_, idx) => {

@@ -735,7 +735,7 @@ export function bindSidebarEvents(onLocaleChange) {
         const cicloDiaInicio = preloadedCiclo ?? await resolveUserCicloDiaInicio(user);
         if (reqId !== previewRequestSeq) return;
 
-        // Busca resumo mensal pelo mês de início (ano, mes)
+        // Busca resumo mensal pelo mês de fechamento (ano, mes)
         const { data: res } = await supabase
           .from('resumo_mensal')
           .select('*')

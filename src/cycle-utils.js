@@ -102,7 +102,10 @@ export function getDaysInMonthUTC(ano, mes) {
 }
 
 /**
- * Compute inclusive cycle bounds for reference month (ano, mes) under A1/A2/A3.
+ * Compute inclusive cycle bounds for reference month (ano, mes) under closing-month rule (締め月).
+ * - cicloDiaInicio === 1 -> calendar month (1..lastDay of ano/mes).
+ * - cicloDiaInicio > 1   -> starts on clamped day in previous month, ends on clamped day - 1 in (ano, mes).
+ *   Example (21): (2027, 1) => 2026-12-21 .. 2027-01-20.
  * Guarantees continuity invariant: addDaysUTC(bounds(m).fim, 1) === bounds(m+1).inicio.
  */
 export function getCycleBounds(ano, mes, cicloDiaInicio) {
@@ -110,14 +113,27 @@ export function getCycleBounds(ano, mes, cicloDiaInicio) {
   const m = Number(mes);
   const norm = normalizeCicloDiaInicio(cicloDiaInicio);
 
-  const daysInStartMonth = getDaysInMonthUTC(y, m);
-  const startDay = Math.min(norm, daysInStartMonth);
-  const inicio = formatYMD(y, m, startDay);
+  if (norm === 1) {
+    const lastDay = getDaysInMonthUTC(y, m);
+    return {
+      ano: y,
+      mes: m,
+      inicio: formatYMD(y, m, 1),
+      fim: formatYMD(y, m, lastDay),
+      cicloDiaInicio: 1,
+      clampedStart: false,
+      clampedEnd: false,
+    };
+  }
 
-  const next = shiftMonth(y, m, 1);
-  const daysInNextMonth = getDaysInMonthUTC(next.ano, next.mes);
-  const nextStartDay = Math.min(norm, daysInNextMonth);
-  const nextInicio = formatYMD(next.ano, next.mes, nextStartDay);
+  const prev = shiftMonth(y, m, -1);
+  const daysInStartMonth = getDaysInMonthUTC(prev.ano, prev.mes);
+  const startDay = Math.min(norm, daysInStartMonth);
+  const inicio = formatYMD(prev.ano, prev.mes, startDay);
+
+  const daysInEndMonth = getDaysInMonthUTC(y, m);
+  const nextStartDay = Math.min(norm, daysInEndMonth);
+  const nextInicio = formatYMD(y, m, nextStartDay);
   const fim = addDaysUTC(nextInicio, -1);
 
   return {
@@ -127,25 +143,34 @@ export function getCycleBounds(ano, mes, cicloDiaInicio) {
     fim,
     cicloDiaInicio: norm,
     clampedStart: norm > daysInStartMonth,
-    clampedEnd: norm > daysInNextMonth,
+    clampedEnd: norm > daysInEndMonth,
   };
 }
 
 /**
- * Find the cycle (reference year/month = cycle start month) containing dateStr.
+ * Find the cycle (reference year/month = closing month / 締め月) containing dateStr.
+ * Example (21): '2026-12-21' => { ano: 2027, mes: 1, inicio: '2026-12-21', fim: '2027-01-20' }.
  */
 export function getCycleForDate(dateStr, cicloDiaInicio) {
   const parsed = parseYMD(String(dateStr || '').slice(0, 10)) || parseYMD(getLocalTodayDateStr());
   const norm = normalizeCicloDiaInicio(cicloDiaInicio);
-  const current = getCycleBounds(parsed.ano, parsed.mes, norm);
 
-  if (parsed.ymd >= current.inicio) {
-    return { ano: current.ano, mes: current.mes, inicio: current.inicio, fim: current.fim };
+  if (norm === 1) {
+    const cal = getCycleBounds(parsed.ano, parsed.mes, 1);
+    return { ano: cal.ano, mes: cal.mes, inicio: cal.inicio, fim: cal.fim };
   }
 
-  const prev = shiftMonth(parsed.ano, parsed.mes, -1);
-  const prevBounds = getCycleBounds(prev.ano, prev.mes, norm);
-  return { ano: prevBounds.ano, mes: prevBounds.mes, inicio: prevBounds.inicio, fim: prevBounds.fim };
+  const monthStartDay = Math.min(norm, getDaysInMonthUTC(parsed.ano, parsed.mes));
+  const monthStart = formatYMD(parsed.ano, parsed.mes, monthStartDay);
+
+  if (parsed.ymd >= monthStart) {
+    const next = shiftMonth(parsed.ano, parsed.mes, 1);
+    const nextBounds = getCycleBounds(next.ano, next.mes, norm);
+    return { ano: nextBounds.ano, mes: nextBounds.mes, inicio: nextBounds.inicio, fim: nextBounds.fim };
+  }
+
+  const currentBounds = getCycleBounds(parsed.ano, parsed.mes, norm);
+  return { ano: currentBounds.ano, mes: currentBounds.mes, inicio: currentBounds.inicio, fim: currentBounds.fim };
 }
 
 /**
